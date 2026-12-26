@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useForm } from 'react-hook-form';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
-import { useAuth } from '../../context/AuthContext';
+import { useAuth, LOGOUT_REASON_KEY } from '../../context/AuthContext';
 import AuthFormError from '../../components/auth/AuthFormError';
 import { EMAIL_REGEX } from '../../utils/validators';
 import { getRoleDashboardPath } from '../../components/common/RoleBasedRedirect';
@@ -13,6 +13,12 @@ const LoginPage = () => {
 
   const [showPassword, setShowPassword] = useState(false);
   const [apiError, setApiError] = useState(null);
+  const [idleLogout] = useState(() => sessionStorage.getItem(LOGOUT_REASON_KEY) === 'idle');
+
+  useEffect(() => {
+    // Show the inactivity notice once; clear the flag after it has been read.
+    sessionStorage.removeItem(LOGOUT_REASON_KEY);
+  }, []);
 
   const {
     register,
@@ -50,6 +56,13 @@ const LoginPage = () => {
         <h3 className="fw-bold text-dark mb-1">Welcome Back</h3>
         <p className="text-muted">Sign in to access your examination workspace</p>
       </div>
+
+      {idleLogout && !apiError && (
+        <div className="alert alert-warning d-flex align-items-start border-0 rounded-3 my-3" role="status">
+          <i className="bi bi-clock-history flex-shrink-0 me-2 mt-1"></i>
+          <div className="fs-6">You were logged out due to inactivity. Please sign in again.</div>
+        </div>
+      )}
 
       <AuthFormError error={apiError} onClose={() => setApiError(null)} />
 

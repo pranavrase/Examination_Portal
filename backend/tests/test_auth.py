@@ -238,3 +238,27 @@ def test_13_password_reset_flow(client, db_session):
     # Verify new password works
     new_login = client.post("/auth/login", json={"email": "resetpwd@example.com", "password": "NewPassword123"})
     assert new_login.status_code == 200
+
+
+def test_14_access_token_revoked_after_logout(client):
+    """Access token stops working as soon as its session is logged out."""
+    client.post("/auth/register", json={
+        "email": "logoutuser@example.com",
+        "password": "SecurePassword123",
+        "full_name": "Logout User",
+    })
+    login_res = client.post("/auth/login", json={"email": "logoutuser@example.com", "password": "SecurePassword123"})
+    tokens = login_res.json()
+    headers = {"Authorization": f"Bearer {tokens['access_token']}"}
+
+    assert client.get("/auth/me", headers=headers).status_code == 200
+
+    refreshed = client.post("/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
+    assert refreshed.status_code == 200
+    refreshed_headers = {"Authorization": f"Bearer {refreshed.json()['access_token']}"}
+    assert client.get("/auth/me", headers=refreshed_headers).status_code == 200
+
+    assert client.post("/auth/logout", json={"refresh_token": tokens["refresh_token"]}).status_code == 200
+
+    assert client.get("/auth/me", headers=headers).status_code == 401
+    assert client.get("/auth/me", headers=refreshed_headers).status_code == 401

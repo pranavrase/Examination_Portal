@@ -10,6 +10,9 @@ env/
 .env.*
 !.env.example
 
+# Local databases
+*.db
+
 # Frontend
 node_modules/
 dist/

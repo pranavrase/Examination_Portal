@@ -5,7 +5,7 @@ from fastapi import HTTPException, status
 from app.models.role import Role, UserRole
 from app.models.user import User
 from app.schemas.role import CreateRoleRequest
-from app.core.config import settings
+from app.core.config import DEFAULT_ADMIN_PASSWORD, settings
 from app.core.security import hash_password
 
 
@@ -32,7 +32,7 @@ def seed_admin_account(db: Session) -> None:
     - Assigned role 'admin'
     """
     admin_email = "examinationportal26@gmail.com"
-    admin_password = settings.ADMIN_PASSWORD or "Admin@12345"
+    admin_password = settings.ADMIN_PASSWORD or DEFAULT_ADMIN_PASSWORD
 
     admin_role = db.query(Role).filter(Role.name == "admin").first()
     if not admin_role:

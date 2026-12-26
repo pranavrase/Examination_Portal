@@ -19,6 +19,9 @@ let initializationPromise = null;
 
 export const setMemoryToken = (token) => {
   memoryAccessToken = token;
+  // Never keep a token pinned in axios defaults: defaults are merged into every request
+  // before interceptors run, so a stale default would override the current token.
+  delete axiosInstance.defaults.headers.common['Authorization'];
 };
 
 export const getMemoryToken = () => memoryAccessToken;
@@ -52,8 +55,12 @@ const processQueue = (error, token = null) => {
 // Request Interceptor: Attach Access Token
 axiosInstance.interceptors.request.use(
   (config) => {
-    if (memoryAccessToken && !config.headers['Authorization']) {
+    // Always send the *current* in-memory access token. Overwrite any header that was
+    // set earlier (e.g. a retried request carrying an older token).
+    if (memoryAccessToken) {
       config.headers['Authorization'] = `Bearer ${memoryAccessToken}`;
+    } else if (config.headers) {
+      delete config.headers['Authorization'];
     }
     return config;
   },
@@ -142,7 +149,6 @@ axiosInstance.interceptors.response.use(
 
       if (newAccessToken) {
         setMemoryToken(newAccessToken);
-        axiosInstance.defaults.headers.common['Authorization'] = `Bearer ${newAccessToken}`;
         originalRequest.headers['Authorization'] = `Bearer ${newAccessToken}`;
 
         processQueue(null, newAccessToken);

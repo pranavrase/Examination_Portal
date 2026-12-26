@@ -5,7 +5,7 @@ from typing import Optional, Dict, Any
 import httpx
 
 from app.core.config import settings
-from app.services.execution_provider import ExecutionResultData
+from app.services.execution_provider import ExecutionResultData, ExecutionServiceUnavailable
 
 logger = logging.getLogger(__name__)
 
@@ -109,6 +109,7 @@ class Judge0Service:
         """
         Submit code to Judge0 and wait/poll for execution results.
         Returns normalized ExecutionResultData.
+        Raises ExecutionServiceUnavailable if Judge0 could not run the code.
         """
         language_id = get_judge0_language_id(language)
         if not language_id:
@@ -140,12 +141,8 @@ class Judge0Service:
                 resp = await client.post(url, json=payload, headers=headers)
                 
                 if resp.status_code not in (200, 201):
-                    logger.error(f"Judge0 submission returned error HTTP {resp.status_code}: {resp.text}")
-                    return ExecutionResultData(
-                        status="runtime_error",
-                        error_message=f"Code execution service returned HTTP {resp.status_code}. Please try again later.",
-                        exit_code=1,
-                    )
+                    logger.error(f"Judge0 submission returned error HTTP {resp.status_code}: {resp.text[:200]}")
+                    raise ExecutionServiceUnavailable(f"Judge0 returned HTTP {resp.status_code}")
 
                 data = resp.json()
                 token = data.get("token")
@@ -156,30 +153,26 @@ class Judge0Service:
                 if status_id in (1, 2) and token:
                     data = await self._poll_submission(client, token, headers)
 
+                # 13 = Judge0 Internal Error: the sandbox failed, not the student's code
+                if (data.get("status") or {}).get("id") == 13:
+                    logger.error(f"Judge0 internal error for token {token}")
+                    raise ExecutionServiceUnavailable("Judge0 internal error")
+
                 return self._parse_judge0_response(data, memory_limit_kb=memory_limit)
 
-        except httpx.TimeoutException:
-            logger.warning(f"Judge0 execution timed out after {self.timeout_seconds}s")
-            return ExecutionResultData(
-                status="time_limit_exceeded",
-                error_message=f"Execution timed out ({self.timeout_seconds}s limit exceeded).",
-                execution_time_ms=time_limit_ms,
-                exit_code=124,
-            )
+        except ExecutionServiceUnavailable:
+            raise
+
+        except httpx.TimeoutException as exc:
+            # Slow student code is reported by Judge0 itself (status 5); this is the service not replying.
+            logger.warning(f"Judge0 did not respond within {self.timeout_seconds}s")
+            raise ExecutionServiceUnavailable("Judge0 did not respond in time") from exc
         except httpx.RequestError as exc:
             logger.error(f"Network error connecting to Judge0 at {self.base_url}: {exc}")
-            return ExecutionResultData(
-                status="runtime_error",
-                error_message="Code execution service is temporarily unreachable. Please contact the administrator.",
-                exit_code=1,
-            )
+            raise ExecutionServiceUnavailable("Judge0 is unreachable") from exc
         except Exception as exc:
             logger.exception("Unexpected error in Judge0Service")
-            return ExecutionResultData(
-                status="runtime_error",
-                error_message=f"Execution error: {str(exc)}",
-                exit_code=1,
-            )
+            raise ExecutionServiceUnavailable("Unexpected Judge0 response") from exc
 
     async def _poll_submission(
         self,
@@ -201,12 +194,8 @@ class Judge0Service:
             except Exception as exc:
                 logger.warning(f"Error polling Judge0 token {token} on attempt {attempt+1}: {exc}")
 
-        # If still not finished after max attempts:
-        return {
-            "status": {"id": 5, "description": "Time Limit Exceeded"},
-            "time": str(self.timeout_seconds),
-            "message": "Submission timed out while queued or processing.",
-        }
+        # Still queued or processing: Judge0 is overloaded, the code was never judged
+        raise ExecutionServiceUnavailable("Judge0 did not finish the submission in time")
 
     def _parse_judge0_response(self, data: Dict[str, Any], memory_limit_kb: int = 0) -> ExecutionResultData:
         """Parse and normalize Judge0 response into ExecutionResultData."""
@@ -217,7 +206,7 @@ class Judge0Service:
         raw_stdout = _b64_decode(data.get("stdout"))
         raw_stderr = _b64_decode(data.get("stderr"))
         raw_compile = _b64_decode(data.get("compile_output"))
-        message = data.get("message")
+        message = _b64_decode(data.get("message"))
 
         # Time in ms
         time_sec = float(data.get("time") or 0.0)
@@ -235,7 +224,7 @@ class Judge0Service:
         # 5: Time Limit Exceeded
         # 6: Compilation Error
         # 7-12: Runtime Error (SIGSEGV, SIGXFSZ, SIGFPE, SIGABRT, NZEC, Other)
-        # 13: Internal Error
+        # 13: Internal Error (raised as ExecutionServiceUnavailable before parsing)
         # 14: Exec Format Error
         is_syntax_error = bool(raw_stderr and "syntaxerror" in raw_stderr.lower())
         is_memory_error = bool(
@@ -255,8 +244,6 @@ class Judge0Service:
         elif is_memory_error:
             norm_status = "memory_limit_exceeded"
         elif status_id in (7, 8, 9, 10, 11, 12, 14) or raw_stderr:
-            norm_status = "runtime_error"
-        elif status_id == 13:
             norm_status = "runtime_error"
         else:
             norm_status = "success" if (exit_code == 0 and not raw_stderr) else "runtime_error"

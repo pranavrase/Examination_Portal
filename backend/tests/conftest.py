@@ -1,6 +1,8 @@
 import os
 # Ensure tests use isolated in-memory database
 os.environ["DATABASE_URL"] = "sqlite:///:memory:"
+# Tests use the simulated runner; they must not depend on the live Judge0 service
+os.environ["EXECUTION_PROVIDER"] = "mock"
 
 import pytest
 from sqlalchemy import create_engine
