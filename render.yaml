@@ -1,0 +1,44 @@
+# Render Blueprint: FastAPI backend + React static site. The database is on Neon.
+# Values marked "sync: false" are typed into the Render dashboard, never stored in Git.
+services:
+  - type: web
+    name: examportal-api
+    runtime: python
+    plan: free # sleeps after 15 idle minutes, which also pauses exam auto-submit; use a paid plan for real exams
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /
+    autoDeployTrigger: "off"
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.10
+      - key: ENVIRONMENT
+        value: production
+      - key: JWT_SECRET_KEY
+        generateValue: true
+      - key: DATABASE_URL # Neon connection string
+        sync: false
+      - key: ADMIN_PASSWORD # at least 12 characters
+        sync: false
+      - key: FRONTEND_ORIGINS # address of examportal-web
+        sync: false
+      - key: EXECUTION_PROVIDER
+        value: judge0
+      - key: JUDGE0_BASE_URL
+        value: https://ce.judge0.com
+
+  - type: web
+    name: examportal-web
+    runtime: static
+    rootDir: frontend
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    autoDeployTrigger: "off"
+    envVars:
+      - key: VITE_API_BASE_URL # address of examportal-api, no trailing slash
+        sync: false
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html

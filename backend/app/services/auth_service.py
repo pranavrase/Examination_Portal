@@ -136,13 +136,14 @@ def create_user_tokens(
     """
     Generates access and refresh tokens and records a LoginSession in DB.
     """
+    refresh_token, refresh_jti = create_refresh_token(user_id=user.id)
+
     access_token = create_access_token(
         user_id=user.id,
         email=user.email,
-        role=user.role
+        role=user.role,
+        session_id=refresh_jti
     )
-    
-    refresh_token, refresh_jti = create_refresh_token(user_id=user.id)
 
     login_session = LoginSession(
         user_id=user.id,
@@ -159,7 +160,8 @@ def create_user_tokens(
         access_token=access_token,
         refresh_token=refresh_token,
         token_type="bearer",
-        user=UserResponse.model_validate(user)
+        user=UserResponse.model_validate(user),
+        idle_timeout_seconds=settings.idle_timeout_seconds
     )
 
 
@@ -219,14 +221,16 @@ def refresh_user_token(db: Session, refresh_token: str) -> TokenResponse:
     new_access_token = create_access_token(
         user_id=user.id,
         email=user.email,
-        role=user.role
+        role=user.role,
+        session_id=refresh_jti
     )
 
     return TokenResponse(
         access_token=new_access_token,
         refresh_token=refresh_token,
         token_type="bearer",
-        user=UserResponse.model_validate(user)
+        user=UserResponse.model_validate(user),
+        idle_timeout_seconds=settings.idle_timeout_seconds
     )
 
 

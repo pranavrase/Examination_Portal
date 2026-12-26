@@ -30,13 +30,13 @@ def _is_student(user: User) -> bool:
 
 
 def validate_exam_owner(exam: Exam, current_user: User) -> None:
-    """Validate exam access.
-    Admins have unrestricted access. Examiners can view any exam (no ownership restriction).
-    """
-    if _is_admin(current_user):
+    """Allow admins and the examiner who created the exam; reject everyone else."""
+    if _is_admin(current_user) or exam.created_by == current_user.id:
         return
-    # Allow examiners to access any exam; no further checks needed.
-    return
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="You can only access exams you created",
+    )
 
 
 def validate_exam_status(exam: Exam, allowed_statuses: List[str], error_message: Optional[str] = None) -> None:
@@ -112,6 +112,16 @@ def get_exam_by_id(db: Session, exam_id: int, current_user: User) -> Exam:
     return _extract_instructions(exam)
 
 
+def get_managed_exam(db: Session, exam_id: int, current_user: User) -> Exam:
+    """
+    Retrieve an exam the caller may manage (admin or creator).
+    Unlike get_exam_by_id, holding the student role never grants access here.
+    """
+    exam = get_exam_by_id(db=db, exam_id=exam_id, current_user=current_user)
+    validate_exam_owner(exam, current_user)
+    return exam
+
+
 def create_exam(db: Session, exam_in: ExamCreate, creator_id: int) -> Exam:
     """
     Create a new Exam along with its 1-to-1 ExamSettings within a transaction.
@@ -167,7 +177,7 @@ def update_exam(db: Session, exam_id: int, exam_in: ExamUpdate, current_user: Us
     """
     Update an exam's basic details and optionally its settings.
     """
-    exam = get_exam_by_id(db=db, exam_id=exam_id, current_user=current_user)
+    exam = get_managed_exam(db=db, exam_id=exam_id, current_user=current_user)
 
     if exam.status == "closed":
         raise HTTPException(
@@ -226,7 +236,7 @@ def update_exam_settings(db: Session, exam_id: int, settings_in: ExamSettingsUpd
     """
     Update only the exam settings for a specific exam.
     """
-    exam = get_exam_by_id(db=db, exam_id=exam_id, current_user=current_user)
+    exam = get_managed_exam(db=db, exam_id=exam_id, current_user=current_user)
 
     if exam.status == "closed":
         raise HTTPException(
@@ -267,7 +277,7 @@ def publish_exam(db: Session, exam_id: int, current_user: User) -> Exam:
     Publish a draft exam.
     Validates lifecycle state and ensures settings exist before publishing.
     """
-    exam = get_exam_by_id(db=db, exam_id=exam_id, current_user=current_user)
+    exam = get_managed_exam(db=db, exam_id=exam_id, current_user=current_user)
 
     if exam.status == "published":
         raise HTTPException(
@@ -309,7 +319,7 @@ def delete_exam(db: Session, exam_id: int, current_user: User) -> bool:
     Delete an exam if allowed by lifecycle and assignment rules.
     Examiners/Admins can delete draft exams with no active assignments.
     """
-    exam = get_exam_by_id(db=db, exam_id=exam_id, current_user=current_user)
+    exam = get_managed_exam(db=db, exam_id=exam_id, current_user=current_user)
 
     if exam.status != "draft":
         raise HTTPException(
@@ -385,7 +395,7 @@ def assign_exam_to_students(
     - Prevents duplicate assignments (raises 409 Conflict).
     - Performs atomic database transaction.
     """
-    exam = get_exam_by_id(db=db, exam_id=exam_id, current_user=current_user)
+    exam = get_managed_exam(db=db, exam_id=exam_id, current_user=current_user)
 
     if exam.status == "closed":
         raise HTTPException(
@@ -474,7 +484,7 @@ def list_exam_assignments(
     """
     List all assigned students for an exam.
     """
-    exam = get_exam_by_id(db=db, exam_id=exam_id, current_user=current_user)
+    exam = get_managed_exam(db=db, exam_id=exam_id, current_user=current_user)
 
     query = db.query(ExamAssignment).filter(ExamAssignment.exam_id == exam.id)
     total = query.count()
@@ -498,7 +508,7 @@ def remove_student_assignment(
     """
     Remove/unassign a student from an exam.
     """
-    exam = get_exam_by_id(db=db, exam_id=exam_id, current_user=current_user)
+    exam = get_managed_exam(db=db, exam_id=exam_id, current_user=current_user)
 
     assignment = db.query(ExamAssignment).filter(
         ExamAssignment.exam_id == exam.id,

@@ -10,6 +10,7 @@ from app.db.base import Base
 from app.db.session import engine, SessionLocal
 from app.routers import auth, users, roles, exams, exam_assignments, questions, question_categories, mcq_engine, coding, students, examiner, autosave, exam_attempts, results, rankings, reports, activity_logs, security_monitoring, notifications, admin
 from app.services.exam_attempt_service import auto_submit_expired_attempts
+from app.services.execution_provider import ExecutionServiceUnavailable
 
 # Import all models so Base.metadata registers all tables from the PDF schema
 from app.models import user as user_model
@@ -92,22 +93,18 @@ async def custom_http_exception_handler(request: Request, exc: HTTPException):
         return JSONResponse(status_code=exc.status_code, content=content, headers=exc.headers)
     return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail}, headers=exc.headers)
 
-# CORS Middleware configuration
+@app.exception_handler(ExecutionServiceUnavailable)
+async def execution_unavailable_handler(request: Request, exc: ExecutionServiceUnavailable):
+    logger.error(f"Code execution unavailable: {exc}")
+    message = "The code runner is temporarily unavailable. Your code was not graded and no marks were lost. Please try again shortly."
+    return JSONResponse(status_code=503, content={"detail": message, "message": message})
+
+
+# CORS Middleware configuration: localhost is only trusted outside production
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-        "http://localhost:3000",
-        "http://127.0.0.1:3000",
-        "http://localhost:3001",
-        "http://127.0.0.1:3001",
-        "http://localhost:3002",
-        "http://127.0.0.1:3002",
-        "http://localhost:8000",
-        "http://127.0.0.1:8000",
-    ],
-    allow_origin_regex=r"https?://(localhost|127\.0\.0\.1)(:[0-9]+)?",
+    allow_origins=settings.frontend_origins,
+    allow_origin_regex=None if settings.is_production else r"https?://(localhost|127\.0\.0\.1)(:[0-9]+)?",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -141,6 +138,5 @@ def root():
     return {
         "status": "online",
         "service": settings.PROJECT_NAME,
-        "database": settings.DATABASE_URL.split("@")[-1] if "@" in settings.DATABASE_URL else settings.DATABASE_URL,
         "message": "Welcome to Exam Portal API"
     }

@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import axiosInstance from '../../api/axiosInstance';
-import { useAuth } from '../../context/AuthContext';
+import { useAuth, useSuspendIdleLogout } from '../../context/AuthContext';
 import MonacoEditorWrapper from '../../components/coding/MonacoEditorWrapper';
 import LanguageSelector from '../../components/coding/LanguageSelector';
 import RunButton from '../../components/coding/RunButton';
@@ -13,6 +13,8 @@ const LiveExamSessionPage = () => {
   const { examId } = useParams();
   const navigate = useNavigate();
   const { user } = useAuth();
+  // Never log a student out for inactivity while they are taking an exam.
+  useSuspendIdleLogout();
 
   // ── Exam & Questions State ──────────────────────────────────────────────────
   const [exam, setExam] = useState(null);
@@ -524,6 +526,7 @@ const LiveExamSessionPage = () => {
           test_cases: [],
           total_test_cases: 0,
           passed_test_cases: 0,
+          compile_error: err?.response?.data?.detail || err.message || 'Code submission failed.',
         },
       }));
     } finally {

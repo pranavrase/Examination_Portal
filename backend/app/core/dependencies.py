@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from app.db.session import SessionLocal
 from app.core.security import verify_token
 from app.models.user import User
+from app.models.activity import LoginSession
 
 security_scheme = HTTPBearer()
 
@@ -54,6 +55,20 @@ def get_current_user(
             detail="User not found",
             headers={"WWW-Authenticate": "Bearer"},
         )
+
+    # Access tokens bound to a login session are rejected once that session is
+    # revoked (logout, password reset), instead of staying valid until expiry.
+    session_id = payload.get("sid")
+    if session_id:
+        login_session = db.query(LoginSession).filter(
+            LoginSession.session_token_id == session_id
+        ).first()
+        if not login_session or not login_session.is_active or login_session.user_id != user.id:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Session has been revoked. Please log in again.",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
 
     return user
 

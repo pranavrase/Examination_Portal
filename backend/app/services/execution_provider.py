@@ -14,6 +14,13 @@ class ExecutionResultData(BaseModel):
     error_message: Optional[str] = None
 
 
+class ExecutionServiceUnavailable(Exception):
+    """
+    The execution service could not run the code (outage, timeout, bad credentials).
+    This is never the student's fault, so it must not be turned into a verdict or score.
+    """
+
+
 class ExecutionProvider(ABC):
     """
     Abstract Execution Provider interface for code execution.

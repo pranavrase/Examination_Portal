@@ -28,9 +28,14 @@ def create_access_token(
     user_id: int,
     email: str,
     role: str,
-    expires_delta: Optional[timedelta] = None
+    expires_delta: Optional[timedelta] = None,
+    session_id: Optional[str] = None
 ) -> str:
-    """Create a short-lived access JWT token with claims."""
+    """Create a short-lived access JWT token with claims.
+
+    session_id (the refresh token's jti) binds the access token to its login
+    session so that logout / password reset revoke it immediately.
+    """
     now = datetime.now(timezone.utc)
     if expires_delta:
         expire = now + expires_delta
@@ -47,6 +52,8 @@ def create_access_token(
         "iat": int(now.timestamp()),
         "exp": int(expire.timestamp())
     }
+    if session_id:
+        to_encode["sid"] = session_id
     encoded_jwt = jwt.encode(to_encode, settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
     return encoded_jwt
 

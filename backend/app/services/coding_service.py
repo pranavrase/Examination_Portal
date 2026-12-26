@@ -16,7 +16,7 @@ from app.schemas.coding import (
     CodingSubmissionSummaryResponse,
     CodingSubmissionListResponse,
 )
-from app.services.execution_provider import ExecutionProvider, ExecutionResultData, get_execution_provider
+from app.services.execution_provider import ExecutionProvider, ExecutionResultData, ExecutionServiceUnavailable, get_execution_provider
 from app.services.providers.mock_execution_provider import MockExecutionProvider
 from app.services.code_wrapper import prepare_code_for_execution
 
@@ -42,7 +42,9 @@ def _is_examiner(user: User) -> bool:
 
 
 def validate_attempt_owner(attempt: ExamAttempt, current_user: User) -> None:
-    if _is_admin(current_user) or _is_examiner(current_user):
+    if _is_admin(current_user):
+        return
+    if _is_examiner(current_user) and attempt.exam and attempt.exam.created_by == current_user.id:
         return
     if attempt.student_id != current_user.id:
         raise HTTPException(
@@ -232,13 +234,18 @@ async def execute_submission(
             f"input='{tc.input or ''}', wrapped={was_wrapped}"
         )
         
-        exec_res: ExecutionResultData = await provider.execute(
-            source_code=prepared_code,
-            language=submission_in.language,
-            stdin=tc.input or "",
-            time_limit_ms=coding_question.time_limit_ms or 2000,
-            memory_limit_kb=coding_question.memory_limit_kb or 128000,
-        )
+        try:
+            exec_res: ExecutionResultData = await provider.execute(
+                source_code=prepared_code,
+                language=submission_in.language,
+                stdin=tc.input or "",
+                time_limit_ms=coding_question.time_limit_ms or 2000,
+                memory_limit_kb=coding_question.memory_limit_kb or 128000,
+            )
+        except ExecutionServiceUnavailable:
+            # Discard the half-graded submission so an outage never costs marks
+            db.rollback()
+            raise
         
         logger.info(
             f"Test case {tc.id} execution result: status={exec_res.status}, "

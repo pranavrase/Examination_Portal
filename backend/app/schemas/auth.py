@@ -33,6 +33,7 @@ class TokenResponse(BaseModel):
     refresh_token: str
     token_type: str = "bearer"
     user: UserResponse
+    idle_timeout_seconds: Optional[int] = None
 
 
 class RefreshRequest(BaseModel):
