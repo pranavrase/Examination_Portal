@@ -49,6 +49,10 @@ def _build_result_response(
         percentage=float(result.percentage),
         pass_fail=result.pass_fail,
         calculated_at=result.calculated_at,
+        exam_title=attempt.exam.title if attempt.exam else None,
+        student_name=attempt.student.full_name if attempt.student else None,
+        started_at=attempt.started_at,
+        submitted_at=attempt.submitted_at,
         breakdown=breakdown,
     )
 

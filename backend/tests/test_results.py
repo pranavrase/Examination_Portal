@@ -726,6 +726,20 @@ class TestAuthorization:
         assert data["attempt_id"] == att.id
         assert data["student_id"] == student.id
 
+    def test_result_includes_exam_student_and_times(self, client, db_session):
+        student = db_session.query(User).filter(User.email == "student1@test.com").first()
+        exam_a = db_session.query(Exam).filter(Exam.title == "Exam A").first()
+        headers = get_auth_header(student.id, student.email, "student")
+
+        att = _make_submitted_attempt(db_session, exam_a, student)
+        calculate_final_score(db_session, att.id)
+
+        data = client.get(f"/results/{att.id}", headers=headers).json()
+        assert data["exam_title"] == "Exam A"
+        assert data["student_name"] == "Student One"
+        assert datetime.fromisoformat(data["started_at"]) == att.started_at
+        assert datetime.fromisoformat(data["submitted_at"]) == att.submitted_at
+
     def test_student_cannot_view_another_students_result(self, client, db_session):
         student1 = db_session.query(User).filter(User.email == "student1@test.com").first()
         student2 = db_session.query(User).filter(User.email == "student2@test.com").first()
