@@ -29,6 +29,8 @@ const QuestionBankList = ({
         return <span className="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25">Easy</span>;
       case 'hard':
         return <span className="badge bg-danger bg-opacity-10 text-danger border border-danger border-opacity-25">Hard</span>;
+      case '':
+        return <span className="text-muted">—</span>;
       case 'medium':
       default:
         return <span className="badge bg-warning bg-opacity-10 text-warning text-dark border border-warning border-opacity-25">Medium</span>;
@@ -147,7 +149,7 @@ const QuestionBankList = ({
                     || 'N/A';
                   const difficultyVal = (typeof q.category === 'object' && q.category !== null ? q.category.difficulty : null)
                     || q.difficulty
-                    || 'Medium';
+                    || '';
                   const options = q.mcq_options || q.options || [];
 
                   return (

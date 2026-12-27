@@ -68,7 +68,7 @@ const BulkImportModal = ({ show, onClose, onImport }) => {
           question_text: qText || 'N/A',
           category: category,
           topic: rowObj.topic || 'General',
-          difficulty: rowObj.difficulty || 'Medium',
+          difficulty: rowObj.difficulty || '',
           question_type: type,
           marks: rowObj.marks || '1',
         });
@@ -98,10 +98,10 @@ const BulkImportModal = ({ show, onClose, onImport }) => {
   };
 
   const downloadSampleCSV = () => {
-    const csvContent = `data:text/csv;charset=utf-8,question_text,category,topic,difficulty,question_type,marks,option_a,option_b,option_c,option_d,correct_option
-"What is the average of 10, 20, 30?",Aptitude,Averages,Easy,mcq,1,"15","20","25","30","B"
-"Solve: If X + Y = 10 and X - Y = 2, find X.",Reasoning,Algebra,Medium,mcq,2,"4","5","6","7","C"
-"Write a function to reverse a string.",Coding,Strings,Hard,coding,10,"","","","",""`;
+    const csvContent = `data:text/csv;charset=utf-8,question_text,category,topic,difficulty,question_type,marks,option_a,option_b,option_c,option_d,correct_option,test_cases
+"What is the average of 10, 20, 30?",Aptitude,Averages,Easy,mcq,1,"15","20","25","30","B",""
+"Solve: If X + Y = 10 and X - Y = 2, find X.",Reasoning,Algebra,Medium,mcq,2,"4","5","6","7","C",""
+"Write a function to reverse a string.",Coding,Strings,Hard,coding,10,"","","","","","[{""input"":""hello"",""expected_output"":""olleh"",""is_sample"":true},{""input"":""exam"",""expected_output"":""maxe""}]"`;
     const encodedUri = encodeURI(csvContent);
     const link = document.createElement('a');
     link.setAttribute('href', encodedUri);
@@ -223,9 +223,13 @@ const BulkImportModal = ({ show, onClose, onImport }) => {
                           <td>{row.category}</td>
                           <td>{row.topic}</td>
                           <td>
-                            <span className={`badge ${row.difficulty === 'Easy' ? 'bg-success' : row.difficulty === 'Hard' ? 'bg-danger' : 'bg-warning text-dark'}`}>
-                              {row.difficulty}
-                            </span>
+                            {row.difficulty ? (
+                              <span className={`badge ${row.difficulty === 'Easy' ? 'bg-success' : row.difficulty === 'Hard' ? 'bg-danger' : 'bg-warning text-dark'}`}>
+                                {row.difficulty}
+                              </span>
+                            ) : (
+                              <span className="text-muted">—</span>
+                            )}
                           </td>
                           <td className="text-uppercase fw-bold">{row.question_type}</td>
                         </tr>

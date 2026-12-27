@@ -3,6 +3,7 @@ import io
 import json
 from typing import List, Optional, Dict, Any
 from fastapi import HTTPException, status
+from pydantic import ValidationError
 from sqlalchemy.orm import Session, joinedload
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
@@ -642,6 +643,34 @@ def list_questions_by_filter(
 # Bulk Import Service
 # ---------------------------------------------------------------------------
 
+def _parse_import_test_cases(raw: str) -> List[CodingTestCaseCreate]:
+    """
+    Parse the optional `test_cases` CSV column: a JSON array of objects with
+    `input`, `expected_output` and `is_sample` (cases are hidden by default).
+    Raises ValueError with a readable message when the value is invalid.
+    """
+    if not raw:
+        return []
+    try:
+        items = json.loads(raw)
+    except json.JSONDecodeError as e:
+        raise ValueError(f"test_cases is not valid JSON: {e}")
+    if not isinstance(items, list):
+        raise ValueError("test_cases must be a JSON array")
+
+    test_cases = []
+    for number, item in enumerate(items, start=1):
+        try:
+            test_cases.append(CodingTestCaseCreate.model_validate(item))
+        except ValidationError as e:
+            reasons = "; ".join(
+                ": ".join(filter(None, [".".join(map(str, err["loc"])), err["msg"]]))
+                for err in e.errors()
+            )
+            raise ValueError(f"Invalid test case {number}: {reasons}")
+    return test_cases
+
+
 def bulk_import_questions(
     db: Session,
     file_content: bytes,
@@ -717,18 +746,33 @@ def bulk_import_questions(
             row_errors.append({"row_index": row_idx, "error": f"Invalid question_type: '{q_type}'. Must be 'mcq' or 'coding'"})
             continue
 
+        test_cases = []
+        if q_type == "coding":
+            try:
+                test_cases = _parse_import_test_cases(clean_row.get("test_cases", ""))
+            except ValueError as e:
+                row_errors.append({"row_index": row_idx, "error": str(e)})
+                continue
+
+        # A blank difficulty stays unset; an unrecognised one falls back to medium.
+        # Resolved before the lookup so that later rows reuse the same category.
+        if not difficulty:
+            difficulty = None
+        elif difficulty not in {"easy", "medium", "hard"}:
+            difficulty = "medium"
+
         # Find or create category
         cat = db.query(QuestionCategory).filter(
             QuestionCategory.name == cat_name.lower(),
             QuestionCategory.topic == (topic if topic else None),
-            QuestionCategory.difficulty == (difficulty if difficulty else None),
+            QuestionCategory.difficulty == difficulty,
         ).first()
 
         if not cat:
             cat = QuestionCategory(
                 name=cat_name.lower(),
                 topic=topic if topic else None,
-                difficulty=difficulty if difficulty in {"easy", "medium", "hard"} else "medium",
+                difficulty=difficulty,
             )
             db.add(cat)
             db.flush()
@@ -801,6 +845,7 @@ def bulk_import_questions(
                     allowed_languages=allowed_langs,
                     time_limit_ms=time_limit,
                     memory_limit_kb=mem_limit,
+                    test_cases=test_cases,
                 )
                 q = create_coding_question(db=db, coding_in=coding_payload, creator_id=creator_id)
                 imported_questions.append(q)

@@ -1,4 +1,6 @@
+import csv
 import io
+import json
 import pytest
 from unittest.mock import patch
 from sqlalchemy.exc import SQLAlchemyError
@@ -597,3 +599,85 @@ def test_33_transaction_rollback_on_db_failure(client, db_session):
 
     persisted = db_session.query(Question).filter(Question.question_text == "Rollback Test MCQ").first()
     assert persisted is None
+
+
+# ---------------------------------------------------------------------------
+# Bulk import: test cases, blank difficulty and category reuse
+# ---------------------------------------------------------------------------
+
+IMPORT_COLUMNS = [
+    "question_text", "category", "topic", "difficulty", "question_type", "marks",
+    "option_a", "option_b", "option_c", "option_d", "correct_option", "test_cases",
+]
+
+
+def _import_rows(client, db_session, rows):
+    examiner = db_session.query(User).filter(User.email == "examiner1@example.com").first()
+    headers = get_auth_header(examiner.id, examiner.email, "examiner")
+    buffer = io.StringIO()
+    writer = csv.DictWriter(buffer, fieldnames=IMPORT_COLUMNS)
+    writer.writeheader()
+    writer.writerows(rows)
+    files = {"file": ("questions.csv", io.BytesIO(buffer.getvalue().encode("utf-8")), "text/csv")}
+    response = client.post("/questions/bulk-import", files=files, headers=headers)
+    assert response.status_code == 200
+    return response.json()
+
+
+def _mcq_row(text, difficulty=""):
+    return {
+        "question_text": text, "category": "Aptitude", "topic": "Import Topic",
+        "difficulty": difficulty, "question_type": "mcq", "marks": 1,
+        "option_a": "10", "option_b": "20", "correct_option": "A",
+    }
+
+
+def _coding_row(text, test_cases):
+    return {
+        "question_text": text, "category": "Coding", "topic": "Import Topic",
+        "difficulty": "Easy", "question_type": "coding", "marks": 1, "test_cases": test_cases,
+    }
+
+
+def test_import_saves_coding_test_cases(client, db_session):
+    cases = [
+        {"input": "2\n1 2", "expected_output": "3", "is_sample": True},
+        {"input": "1\n5", "expected_output": "5"},
+    ]
+    data = _import_rows(client, db_session, [_coding_row("Imported sum", json.dumps(cases))])
+    assert data["successful_imports"] == 1
+
+    question = db_session.query(Question).filter(Question.question_text == "Imported sum").one()
+    saved = sorted(question.coding_details.test_cases, key=lambda tc: tc.id)
+    assert [(tc.input, tc.expected_output, tc.is_sample, tc.is_hidden) for tc in saved] == [
+        ("2\n1 2", "3", True, False),
+        ("1\n5", "5", False, True),
+    ]
+
+
+def test_import_allows_coding_question_without_test_cases(client, db_session):
+    data = _import_rows(client, db_session, [_coding_row("No cases", "")])
+    assert data["successful_imports"] == 1
+
+
+@pytest.mark.parametrize("raw, message", [
+    ("not json", "not valid JSON"),
+    ('{"input": "1"}', "JSON array"),
+    ('[{"input": "1"}]', "test case 1"),
+    ('[{"input": "1", "expected_output": " "}]', "test case 1"),
+    ('["oops"]', "test case 1"),
+])
+def test_import_reports_invalid_test_cases(client, db_session, raw, message):
+    data = _import_rows(client, db_session, [_coding_row("Bad cases", raw), _mcq_row("Good row")])
+    assert (data["successful_imports"], data["failed_imports"]) == (1, 1)
+    assert data["errors"][0]["row_index"] == 2
+    assert message in data["errors"][0]["error"]
+
+
+@pytest.mark.parametrize("given, stored", [("", None), ("Easy", "easy"), ("unknown", "medium")])
+def test_import_reuses_one_category_per_difficulty(client, db_session, given, stored):
+    rows = [_mcq_row(f"Question {i}", given) for i in range(3)]
+    assert _import_rows(client, db_session, rows)["successful_imports"] == 3
+
+    categories = db_session.query(QuestionCategory).filter(QuestionCategory.topic == "Import Topic").all()
+    assert [c.difficulty for c in categories] == [stored]
