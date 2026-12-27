@@ -36,7 +36,9 @@ def validate_attempt_owner(attempt: ExamAttempt, current_user: User) -> None:
     Ensure the current user is the owner of the attempt or an admin/examiner.
     Raises HTTP 403 Forbidden if not authorized.
     """
-    if _is_admin(current_user) or _is_examiner(current_user):
+    if _is_admin(current_user):
+        return
+    if _is_examiner(current_user) and attempt.exam and attempt.exam.created_by == current_user.id:
         return
     if attempt.student_id != current_user.id:
         raise HTTPException(

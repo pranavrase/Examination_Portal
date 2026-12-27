@@ -13,7 +13,7 @@ from app.schemas.coding import (
     CodingSubmissionResponse,
     CodingSubmissionListResponse,
 )
-from app.services import coding_service
+from app.services import coding_service, exam_service
 from app.services.execution_provider import get_execution_provider
 from app.services.coding_service import evaluate_test_case
 from app.services.code_wrapper import prepare_code_for_execution
@@ -54,6 +54,8 @@ def get_coding_questions_by_exam(
     if current_user.role:
         user_roles.add(current_user.role.lower())
     is_privileged = bool(user_roles & {"admin", "examiner"})
+    if "examiner" in user_roles and not user_roles & {"admin", "student"}:
+        exam_service.get_managed_exam(db=db, exam_id=exam_id, current_user=current_user)
 
     attempt = db.query(ExamAttempt).filter(
         ExamAttempt.exam_id == exam_id,
