@@ -2,6 +2,8 @@
 
 A web-based examination system built to conduct online exams with automated evaluation, real-time monitoring, and secure exam sessions.
 
+Platform Link - https://examportal-web.onrender.com/login
+
 ### Tech Stack
 - **Frontend:** React.js
 - **Backend:** Python, FastAPI
