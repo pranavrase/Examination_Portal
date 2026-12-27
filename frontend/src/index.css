@@ -181,7 +181,6 @@ h1, h2, h3, h4, h5, h6, .brand-title, .modal-title, .navbar-brand {
 
 /* ── AUTHENTICATION LAYOUT & GLASSMORPHISM ───────────────────────────────────── */
 .auth-wrapper {
-  min-height: 100vh;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -398,6 +397,13 @@ h1, h2, h3, h4, h5, h6, .brand-title, .modal-title, .navbar-brand {
 
 .table-hover tbody tr:hover {
   background-color: rgba(248, 250, 252, 0.8);
+}
+
+/* Leave room for the sidebar only where it is permanently visible */
+@media (min-width: 992px) {
+  .app-main-column {
+    margin-left: var(--sidebar-width, 260px);
+  }
 }
 
 /* ── UTILITY HELPERS ────────────────────────────────────────────────────────── */

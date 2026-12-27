@@ -8,7 +8,7 @@ const Footer = () => {
   const currentYear = new Date().getFullYear();
 
   return (
-    <footer className="footer bg-white border-top py-3 px-4 mt-auto shadow-sm">
+    <footer className="footer bg-white border-top py-2 px-3 flex-shrink-0">
       <div className="container-fluid">
         <div className="d-flex flex-column flex-sm-row justify-content-between align-items-center gap-2 small text-muted">
           <div>
