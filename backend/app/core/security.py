@@ -133,7 +133,7 @@ def verify_token(token: str, expected_type: str = "access") -> Dict[str, Any]:
 
 def generate_otp() -> str:
     """Generate a secure 6-digit OTP."""
-    return secrets.token_hex(3).upper()[:6]
+    return f"{secrets.randbelow(1_000_000):06d}"
 
 
 def hash_otp(otp: str) -> str:

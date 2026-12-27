@@ -63,6 +63,9 @@ class Settings(BaseSettings):
     OTP_EXPIRE_MINUTES: int = 10
     OTP_MAX_ATTEMPTS: int = 3
     OTP_RESEND_COOLDOWN_SECONDS: int = 60
+    # After this many OTPs to one email within the block period, refuse more for that period
+    OTP_MAX_REQUESTS: int = 3
+    OTP_BLOCK_MINUTES: int = 60
 
     # Default Admin Configuration
     ADMIN_PASSWORD: str = DEFAULT_ADMIN_PASSWORD

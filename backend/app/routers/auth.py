@@ -26,11 +26,28 @@ from app.services.auth_service import (
     forgot_password_service,
     reset_password_service,
     request_otp_service,
+    request_signup_otp_service,
     verify_otp_service,
     reset_password_with_otp_service
 )
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
+
+
+@router.post(
+    "/register/request-otp",
+    response_model=MessageResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Send an OTP to verify a new user's email"
+)
+def request_signup_otp(
+    req: RequestOTPRequest,
+    db: Session = Depends(get_db)
+):
+    """
+    Send the OTP needed to register. Returns 409 when the email already has an account.
+    """
+    return request_signup_otp_service(db=db, email=req.email)
 
 
 @router.post(
@@ -44,7 +61,7 @@ def register(
     db: Session = Depends(get_db)
 ):
     """
-    Register a new user with email, password, and full name.
+    Register a new user with email, password, full name and the OTP sent to that email.
     """
     user = register_user(db=db, user_in=user_in)
     return user
@@ -200,7 +217,7 @@ def request_otp(
 ):
     """
     Generate and send OTP to registered email for password reset.
-    Obscures account presence for security.
+    Returns 404 when no account uses the email.
     """
     return request_otp_service(db=db, email=req.email)
 

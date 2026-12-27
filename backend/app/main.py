@@ -24,6 +24,7 @@ from app.models import log as log_model
 from app.models import security as security_model
 from app.models import notification as notification_model
 from app.models import password_reset_otp as password_reset_otp_model
+from app.models import signup_otp as signup_otp_model
 
 from app.services.role_service import seed_default_roles, seed_admin_account
 

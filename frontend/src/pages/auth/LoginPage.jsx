@@ -57,6 +57,13 @@ const LoginPage = () => {
         <p className="text-muted">Sign in to access your examination workspace</p>
       </div>
 
+      {location.state?.message && !apiError && (
+        <div className="alert alert-success d-flex align-items-start border-0 rounded-3 my-3" role="status">
+          <i className="bi bi-check-circle-fill flex-shrink-0 me-2 mt-1"></i>
+          <div className="fs-6">{location.state.message}</div>
+        </div>
+      )}
+
       {idleLogout && !apiError && (
         <div className="alert alert-warning d-flex align-items-start border-0 rounded-3 my-3" role="status">
           <i className="bi bi-clock-history flex-shrink-0 me-2 mt-1"></i>

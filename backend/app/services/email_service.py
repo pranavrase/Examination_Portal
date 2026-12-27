@@ -92,28 +92,25 @@ def send_email(
         return False
 
 
-def send_otp_email(to_email: str, otp: str, expiry_minutes: int) -> bool:
-    """
-    Send OTP email for password reset.
-    """
-    subject = "Examination Portal - Password Reset OTP"
+def _send_otp(to_email: str, otp: str, expiry_minutes: int, title: str, purpose: str, ignore_note: str) -> bool:
+    subject = f"Examination Portal - {title}"
 
-    text_content = f"""Your password reset OTP is: {otp}
+    text_content = f"""Your {purpose} OTP is: {otp}
 
 This OTP will expire in {expiry_minutes} minutes.
-If you did not request a password reset, you can ignore this email."""
+{ignore_note}"""
 
     html_content = f"""
     <html>
     <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333;">
         <div style="max-width: 600px; margin: 0 auto; padding: 20px;">
-            <h2 style="color: #2c3e50;">Password Reset OTP</h2>
-            <p>Your password reset OTP is:</p>
+            <h2 style="color: #2c3e50;">{title}</h2>
+            <p>Your {purpose} OTP is:</p>
             <div style="background: #f8f9fa; padding: 20px; text-align: center; border-radius: 5px; margin: 20px 0;">
                 <span style="font-size: 32px; font-weight: bold; letter-spacing: 5px; color: #007bff;">{otp}</span>
             </div>
             <p>This OTP will expire in <strong>{expiry_minutes} minutes</strong>.</p>
-            <p>If you did not request a password reset, you can ignore this email.</p>
+            <p>{ignore_note}</p>
             <hr style="border: none; border-top: 1px solid #eee; margin: 30px 0;">
             <p style="font-size: 12px; color: #777;">This is an automated message from Examination Portal. Please do not reply.</p>
         </div>
@@ -122,3 +119,23 @@ If you did not request a password reset, you can ignore this email."""
     """
 
     return send_email(to_email, subject, html_content, text_content)
+
+
+def send_otp_email(to_email: str, otp: str, expiry_minutes: int) -> bool:
+    """Send OTP email for password reset."""
+    return _send_otp(
+        to_email, otp, expiry_minutes,
+        title="Password Reset OTP",
+        purpose="password reset",
+        ignore_note="If you did not request a password reset, you can ignore this email.",
+    )
+
+
+def send_signup_otp_email(to_email: str, otp: str, expiry_minutes: int) -> bool:
+    """Send OTP email that verifies a new user's address."""
+    return _send_otp(
+        to_email, otp, expiry_minutes,
+        title="Verify Your Email",
+        purpose="account verification",
+        ignore_note="If you did not try to create an account, you can ignore this email.",
+    )

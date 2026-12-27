@@ -49,3 +49,22 @@ def client(db_session):
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def register(client, db_session):
+    """Register an account through the API, supplying a valid sign-up OTP."""
+    def _register(payload):
+        from datetime import timedelta
+        from app.core.security import hash_otp
+        from app.models.signup_otp import SignupOTP, utc_now
+
+        db_session.add(SignupOTP(
+            email=payload["email"].lower(),
+            otp_hash=hash_otp("123456"),
+            expires_at=utc_now() + timedelta(minutes=5),
+        ))
+        db_session.commit()
+        return client.post("/auth/register", json={**payload, "otp": "123456"})
+
+    return _register

@@ -14,7 +14,7 @@ import Footer from '../components/common/Footer';
  */
 const AppLayout = ({ children }) => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [sidebarWidth, setSidebarWidth] = useState(260);
+  const [sidebarWidth, setSidebarWidth] = useState(250);
 
   const handleSidebarWidthChange = (width) => {
     setSidebarWidth(width);

@@ -10,6 +10,7 @@ class UserRegister(BaseModel):
     role: Optional[str] = Field("student", description="Role: student, examiner, admin")
     roll_number: Optional[str] = Field(None, description="Student ID / Roll number")
     college: Optional[str] = Field(None, description="College / Department")
+    otp: str = Field(..., min_length=6, max_length=6, description="6-digit OTP sent to the email address")
 
 
 class UserLogin(BaseModel):
