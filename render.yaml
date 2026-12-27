@@ -23,6 +23,10 @@ services:
         sync: false
       - key: FRONTEND_ORIGINS # address of examportal-web
         sync: false
+      - key: BREVO_API_KEY # sends password reset emails; the free plan blocks SMTP
+        sync: false
+      - key: SMTP_FROM_EMAIL # sender address verified in Brevo
+        sync: false
       - key: EXECUTION_PROVIDER
         value: judge0
       - key: JUDGE0_BASE_URL

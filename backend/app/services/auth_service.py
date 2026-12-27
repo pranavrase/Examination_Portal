@@ -370,7 +370,7 @@ def request_otp_service(db: Session, email: str) -> MessageResponse:
         email_sent = send_otp_email(normalized_email, otp, settings.OTP_EXPIRE_MINUTES)
 
         if not email_sent:
-            logger.warning(f"Failed to send OTP email to {normalized_email}. SMTP may not be configured.")
+            logger.warning(f"Failed to send OTP email to {normalized_email}. See the email service log entry above.")
         else:
             logger.info(f"OTP email sent successfully to {normalized_email}")
 

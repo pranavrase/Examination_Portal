@@ -4,9 +4,48 @@ from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 from typing import Optional
 
+import httpx
+
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)
+
+BREVO_SEND_URL = "https://api.brevo.com/v3/smtp/email"
+EMAIL_TIMEOUT_SECONDS = 15
+
+
+def _send_with_brevo(to_email: str, subject: str, html_content: str, text_content: Optional[str]) -> bool:
+    """Send an email through Brevo's HTTPS API. The sender must be verified in Brevo."""
+    if not settings.SMTP_FROM_EMAIL:
+        logger.warning("SMTP_FROM_EMAIL not set. Email not sent.")
+        return False
+
+    payload = {
+        "sender": {"name": settings.SMTP_FROM_NAME, "email": settings.SMTP_FROM_EMAIL.strip()},
+        "to": [{"email": to_email}],
+        "subject": subject,
+        "htmlContent": html_content,
+    }
+    if text_content:
+        payload["textContent"] = text_content
+
+    try:
+        response = httpx.post(
+            BREVO_SEND_URL,
+            json=payload,
+            headers={"api-key": settings.BREVO_API_KEY.strip(), "accept": "application/json"},
+            timeout=EMAIL_TIMEOUT_SECONDS,
+        )
+    except Exception as e:
+        logger.error(f"Failed to reach Brevo: {type(e).__name__}")
+        return False
+
+    if not response.is_success:
+        logger.error(f"Brevo rejected the email (HTTP {response.status_code}): {response.text[:300]}")
+        return False
+
+    logger.info(f"Email accepted by Brevo for {to_email}")
+    return True
 
 
 def send_email(
@@ -16,9 +55,12 @@ def send_email(
     text_content: Optional[str] = None
 ) -> bool:
     """
-    Send an email using SMTP configuration.
+    Send an email through Brevo when BREVO_API_KEY is set, otherwise through SMTP.
     Returns True if successful, False otherwise.
     """
+    if settings.BREVO_API_KEY:
+        return _send_with_brevo(to_email, subject, html_content, text_content)
+
     if not settings.SMTP_HOST or not settings.SMTP_USER or not settings.SMTP_PASSWORD:
         logger.warning("SMTP configuration not set. Email not sent.")
         return False
