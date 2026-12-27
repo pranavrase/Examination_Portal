@@ -136,9 +136,6 @@ const RegisterPage = () => {
               <div className="invalid-feedback">{errors.role.message}</div>
             )}
           </div>
-          <small className="form-text text-muted">
-            Examiner and Admin accounts must be provisioned internally by an administrator.
-          </small>
         </div>
 
         {/* Password Field */}
