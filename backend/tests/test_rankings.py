@@ -503,3 +503,35 @@ def test_18_result_calculation_automatically_updates_rankings(db_session):
     assert ranking is not None
     assert ranking.rank == 1
     assert float(ranking.score) == 100.0
+
+
+def test_19_student_results_show_real_rank(client, db_session):
+    """GET /students/{id}/results reports each student's own rank, or none before ranking."""
+    exam1 = db_session.query(Exam).filter(Exam.title == "Rank Exam 1").first()
+    s1 = db_session.query(User).filter(User.email == "s1_rk@test.com").first()
+    s2 = db_session.query(User).filter(User.email == "s2_rk@test.com").first()
+    _create_submitted_attempt_with_result(db_session, exam1.id, s1.id, score=75.0)
+    _create_submitted_attempt_with_result(db_session, exam1.id, s2.id, score=90.0)
+
+    def rank_of(student):
+        headers = get_auth_header(student.id, student.email, "student")
+        res = client.get(f"/students/{student.id}/results", headers=headers)
+        assert res.status_code == 200
+        return res.json()[0]["rank"]
+
+    assert rank_of(s1) is None
+    compute_rankings_for_exam(exam_id=exam1.id, db=db_session)
+    assert rank_of(s1) == 2
+    assert rank_of(s2) == 1
+
+
+@pytest.mark.parametrize("page", ["results", "exams"])
+def test_20_student_cannot_read_another_students_records(client, db_session, page):
+    s1 = db_session.query(User).filter(User.email == "s1_rk@test.com").first()
+    s2 = db_session.query(User).filter(User.email == "s2_rk@test.com").first()
+    examiner = db_session.query(User).filter(User.email == "examiner1_rk@test.com").first()
+    url = f"/students/{s2.id}/{page}"
+
+    assert client.get(url, headers=get_auth_header(s1.id, s1.email, "student")).status_code == 403
+    assert client.get(url, headers=get_auth_header(s2.id, s2.email, "student")).status_code == 200
+    assert client.get(url, headers=get_auth_header(examiner.id, examiner.email, "examiner")).status_code == 200

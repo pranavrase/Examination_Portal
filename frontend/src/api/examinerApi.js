@@ -49,6 +49,16 @@ export const generateExamPaper = async (examId, distributionData) => {
   return response.data;
 };
 
+export const generateAiQuestions = async (request) => {
+  const response = await axiosInstance.post('/examiner/ai-questions', request);
+  return response.data;
+};
+
+export const saveReviewedPaper = async (examId, questions) => {
+  const response = await axiosInstance.post(`/examiner/exams/${examId}/reviewed-paper`, { questions });
+  return response.data;
+};
+
 // ─── 3. Questions (Exam-Specific & Bank) ────────────────────────────────────────
 
 export const getQuestionsByExam = async (examId, params = {}) => {
@@ -94,6 +104,11 @@ export const unassignCandidateFromExam = async (examId, studentId) => {
 };
 
 // ─── 5. Live Monitoring ────────────────────────────────────────────────────────
+
+export const getCameraAlerts = async (attemptId) => {
+  const response = await axiosInstance.get(`/examiner/monitoring/${attemptId}/camera-alerts`);
+  return response.data;
+};
 
 export const getLiveMonitoring = async (params = {}) => {
   const response = await axiosInstance.get('/examiner/monitoring', { params });

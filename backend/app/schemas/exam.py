@@ -14,6 +14,7 @@ class ExamSettingsBase(BaseModel):
     negative_marking_ratio: float = Field(default=0.0, ge=0, description="Negative marking ratio (e.g. 0.25, must be >= 0)")
     randomize_questions: bool = Field(default=False, description="Whether to randomize question order")
     randomize_options: bool = Field(default=False, description="Whether to randomize option order")
+    camera_required: bool = Field(default=False, description="Whether students must keep their camera on")
 
 
 class ExamSettingsCreate(ExamSettingsBase):
@@ -27,6 +28,7 @@ class ExamSettingsUpdate(BaseModel):
     negative_marking_ratio: Optional[float] = Field(None, ge=0, description="Negative marking ratio (>= 0)")
     randomize_questions: Optional[bool] = None
     randomize_options: Optional[bool] = None
+    camera_required: Optional[bool] = None
 
 
 class ExamSettingsResponse(ExamSettingsBase):

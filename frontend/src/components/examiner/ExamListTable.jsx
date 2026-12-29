@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useExaminer } from '../../context/ExaminerContext';
-import { duplicateExam } from '../../api/examinerApi';
+import { duplicateExam, updateExam } from '../../api/examinerApi';
 
 const STATUS_OPTIONS = [
   { value: '', label: 'All Status' },
@@ -24,6 +24,7 @@ const ExamListTable = ({ onCreateNew, onViewExam, onManageQuestions, onViewResul
   const [statusFilter, setStatusFilter] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const [duplicatingId, setDuplicatingId] = useState(null);
+  const [cameraSavingId, setCameraSavingId] = useState(null);
 
   const handleSearch = (e) => {
     e.preventDefault();
@@ -46,6 +47,19 @@ const ExamListTable = ({ onCreateNew, onViewExam, onManageQuestions, onViewResul
       alert('Failed to duplicate exam');
     } finally {
       setDuplicatingId(null);
+    }
+  };
+
+  // Saves only the camera switch, so the exam's questions stay as they are
+  const handleToggleCamera = async (exam) => {
+    try {
+      setCameraSavingId(exam.id);
+      await updateExam(exam.id, { settings: { camera_required: !exam.camera_required } });
+      await fetchExams(search, statusFilter);
+    } catch (err) {
+      alert(err?.response?.data?.detail || 'Failed to change the camera setting');
+    } finally {
+      setCameraSavingId(null);
     }
   };
 
@@ -201,6 +215,16 @@ const ExamListTable = ({ onCreateNew, onViewExam, onManageQuestions, onViewResul
                           onClick={() => onViewExam(exam)}
                         >
                           <i className="bi bi-gear-fill" />
+                        </button>
+                        <button
+                          id={`btn-camera-${exam.id}`}
+                          className={`btn btn-sm rounded-3 ${exam.camera_required ? 'btn-primary' : 'btn-light text-secondary'}`}
+                          title={exam.camera_required ? 'Camera required: click to turn off' : 'Camera off: click to require it'}
+                          aria-pressed={Boolean(exam.camera_required)}
+                          onClick={() => handleToggleCamera(exam)}
+                          disabled={cameraSavingId === exam.id || exam.status === 'closed'}
+                        >
+                          <i className={`bi ${exam.camera_required ? 'bi-camera-video-fill' : 'bi-camera-video-off'}`} />
                         </button>
                         <button
                           id={`btn-questions-${exam.id}`}

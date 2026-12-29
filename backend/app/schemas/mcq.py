@@ -27,6 +27,7 @@ class MCQExamQuestionsResponse(BaseModel):
     attempt_id: int
     status: str
     duration_minutes: int
+    remaining_seconds: Optional[int] = None
     total_mcq_questions: int
     questions: List[MCQQuestionStudentResponse]
 

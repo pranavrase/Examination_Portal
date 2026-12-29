@@ -234,12 +234,14 @@ def generate_randomized_question_set(
             detail="Exam configuration is incomplete: duration_minutes is not set in exam settings",
         )
     duration = exam.settings.duration_minutes
+    elapsed = (utc_now() - attempt.started_at).total_seconds() if attempt.started_at else 0
 
     return {
         "exam_id": exam_id,
         "attempt_id": attempt.id,
         "status": attempt.status,
         "duration_minutes": duration,
+        "remaining_seconds": max(0, int(duration * 60 - elapsed)),
         "total_mcq_questions": len(output_questions),
         "questions": output_questions,
     }

@@ -49,7 +49,7 @@ const StudentDashboardHome = () => {
     : '0.0';
 
   const recentResult = results.length > 0 ? results[0] : null;
-  const overallRank = recentResult?.rank ? `#${recentResult.rank}` : (results.length > 0 ? '#1' : 'N/A');
+  const overallRank = recentResult?.rank ? `#${recentResult.rank}` : 'N/A';
 
   const sortedUpcoming = [...upcomingExams]
     .filter(e => !completedExamIds.has(e.id) && e.status !== 'completed' && !e.attempt_id)
@@ -182,7 +182,7 @@ const StudentDashboardHome = () => {
                 </div>
                 <div>
                   <div className="text-muted small">Rank</div>
-                  <div className="fw-bold fs-5 text-primary">{recentResult.rank ? `#${recentResult.rank}` : '#1'}</div>
+                  <div className="fw-bold fs-5 text-primary">{recentResult.rank ? `#${recentResult.rank}` : 'N/A'}</div>
                 </div>
                 <div>
                   <div className="text-muted small">Status</div>

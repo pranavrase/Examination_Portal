@@ -1,6 +1,6 @@
 import psycopg2
 
-passwords = ['postgres', 'admin', 'root', '1234', '123456', 'password', '', 'rishi', 'shubham']
+passwords = ['postgres', 'admin', 'root', '1234', '123456', 'password', '']
 
 for pwd in passwords:
     try:

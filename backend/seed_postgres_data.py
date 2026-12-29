@@ -1,5 +1,6 @@
 import sys
 import os
+import secrets
 from datetime import datetime, timedelta, timezone
 
 # Add backend root directory to Python path
@@ -11,6 +12,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 from app.db.session import engine, SessionLocal
 from app.db.base import Base
+from app.core.config import settings
 from app.core.security import get_password_hash
 
 # Import all ORM models
@@ -26,6 +28,12 @@ from app.models.log import ActivityLog
 from app.models.notification import Notification
 
 def seed_database():
+    # This wipes the database and creates demo accounts, so it must never touch a live site
+    if settings.is_production:
+        sys.exit("Refusing to run: ENVIRONMENT is production.")
+
+    demo_password = os.environ.get("SEED_PASSWORD") or secrets.token_urlsafe(12)
+
     print("=" * 60)
     print("Seeding PostgreSQL Database (exam_portal_db)...")
     print("=" * 60)
@@ -55,9 +63,9 @@ def seed_database():
         # 2. Seed Users
         users_data = [
             {"email": "admin@examportal.com", "name": "System Admin", "role": "admin"},
-            {"email": "pachpolsanket72@gmail.com", "name": "Sanket Pachpol", "role": "examiner"},
+            {"email": "examiner1@example.com", "name": "Alex Morgan", "role": "examiner"},
             {"email": "examiner@examportal.com", "name": "Dr. Sarah Jenkins", "role": "examiner"},
-            {"email": "sanketpachpol229@gmail.com", "name": "Student Sanket", "role": "student", "roll_number": "CS2026-0004", "college": "Computer Science & Engineering"},
+            {"email": "student1@example.com", "name": "Sam Lee", "role": "student", "roll_number": "CS2026-0004", "college": "Computer Science & Engineering"},
             {"email": "student@examportal.com", "name": "John Doe", "role": "student", "roll_number": "CS2026-0005", "college": "Computer Science & Engineering"},
             {"email": "emily.davis@university.edu", "name": "Emily Davis", "role": "student", "roll_number": "CS2026-0006", "college": "Computer Science & Engineering"},
             {"email": "rahul.kumar@example.com", "name": "Rahul Kumar", "role": "student", "roll_number": "CS2026-0007", "college": "Computer Science & Engineering"},
@@ -65,7 +73,7 @@ def seed_database():
         ]
 
         users_dict = {}
-        pwd_hash = get_password_hash("Password123!")
+        pwd_hash = get_password_hash(demo_password)
 
         for udata in users_data:
             user = db.query(User).filter(User.email == udata["email"]).first()
@@ -96,8 +104,8 @@ def seed_database():
         print("[SUCCESS] Users checked/created.")
 
         admin_user = users_dict["admin@examportal.com"]
-        examiner_user = users_dict["pachpolsanket72@gmail.com"]
-        student_user1 = users_dict["sanketpachpol229@gmail.com"]
+        examiner_user = users_dict["examiner1@example.com"]
+        student_user1 = users_dict["student1@example.com"]
         student_user2 = users_dict["student@examportal.com"]
 
         # 3. Seed Question Categories
@@ -324,7 +332,7 @@ def seed_database():
                 student_user2 = User(
                     full_name="Rahul Kumar",
                     email="rahul.kumar@example.com",
-                    password_hash=get_password_hash("student123"),
+                    password_hash=pwd_hash,
                     roll_number="CS2026-0007",
                     college="Computer Science & Engineering",
                     is_active=True,
@@ -368,7 +376,7 @@ def seed_database():
                 student_user3 = User(
                     full_name="Sneha Singh",
                     email="sneha.singh@example.com",
-                    password_hash=get_password_hash("student123"),
+                    password_hash=pwd_hash,
                     roll_number="CS2026-0008",
                     college="Computer Science & Engineering",
                     is_active=True,
@@ -503,7 +511,8 @@ def seed_database():
 
         db.commit()
         print("[SUCCESS] Activity Logs and Notifications checked/created.")
-        print("\nSUCCESS: All live PostgreSQL data seeded cleanly!")
+        print("\nSUCCESS: Demo data seeded.")
+        print(f"Password for every demo account: {demo_password}")
 
     except Exception as e:
         db.rollback()

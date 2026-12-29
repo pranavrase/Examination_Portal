@@ -9,7 +9,7 @@ import os
 os.chdir('backend')
 
 # Set env
-os.environ.setdefault('DATABASE_URL', 'postgresql://postgres:sanket@localhost:5432/exam_portal_db')
+os.environ.setdefault('DATABASE_URL', 'postgresql://postgres:postgres@localhost:5432/exam_portal_db')
 
 # Import FastAPI app
 import traceback

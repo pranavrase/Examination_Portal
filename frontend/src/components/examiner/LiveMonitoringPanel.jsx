@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useRef, useCallback } from 'react';
 import { getLiveMonitoring } from '../../api/examinerApi';
+import CameraFeed from './CameraFeed';
 
 // ─── Per-session countdown hook ────────────────────────────────────────────────
 // Returns a MM:SS string that ticks every second for in-progress sessions.
@@ -107,6 +108,15 @@ const SessionRow = ({ s, getActivityBadge }) => {
         <span className={`badge ${s.tab_switches > 0 ? 'bg-danger text-white' : 'bg-light text-muted border'} px-2.5 py-1 rounded-pill`}>
           {s.tab_switches} events
         </span>
+      </td>
+      <td className="small">
+        {s.camera ? (
+          <span className={s.camera.warnings > 0 ? 'text-danger fw-semibold' : 'text-muted'}>
+            {s.camera.warnings}/{s.camera.max_warnings} warnings
+          </span>
+        ) : (
+          <span className="text-muted">Not used</span>
+        )}
       </td>
       <td className="pe-4 text-end">
         {getActivityBadge(s.activity_status)}
@@ -219,6 +229,8 @@ const LiveMonitoringPanel = () => {
         </div>
       </div>
 
+      <CameraFeed sessions={data.sessions} />
+
       {/* Monitoring Grid / Table */}
       <div className="card-body p-0">
         {loading ? (
@@ -242,6 +254,7 @@ const LiveMonitoringPanel = () => {
                   <th className="py-3 fw-semibold text-muted small">TIME LEFT</th>
                   <th className="py-3 fw-semibold text-muted small" style={{ minWidth: 160 }}>PROGRESS</th>
                   <th className="py-3 fw-semibold text-muted small">TAB SWITCHES</th>
+                  <th className="py-3 fw-semibold text-muted small">CAMERA</th>
                   <th className="pe-4 py-3 fw-semibold text-muted small text-end">ACTIVITY STATE</th>
                 </tr>
               </thead>

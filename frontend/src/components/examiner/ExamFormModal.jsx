@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useExaminer } from '../../context/ExaminerContext';
-import { generateExamPaper } from '../../api/examinerApi';
+import { generateExamPaper, saveReviewedPaper } from '../../api/examinerApi';
+import { getApiError } from '../../utils/apiError';
+import AiQuestionBuilder, { findDraftProblem } from './AiQuestionBuilder';
 
 const CATEGORIES = [
   { id: 'aptitude', label: 'Aptitude' },
@@ -10,6 +12,9 @@ const CATEGORIES = [
   { id: 'coding', label: 'Programming / Coding' },
   { id: 'mixed', label: 'Mixed Evaluation' },
 ];
+
+// A saved exam's category can be a label or missing; anything unknown shows every question type
+const toCategoryId = (value) => (CATEGORIES.some((c) => c.id === value) ? value : 'mixed');
 
 const INSTRUCTION_PRESETS = [
   {
@@ -29,6 +34,12 @@ const INSTRUCTION_PRESETS = [
   },
 ];
 
+const TYPE_LABELS = { aptitude: 'Aptitude', reasoning: 'Logical Reasoning', technical: 'Technical', coding: 'Coding' };
+
+/** Tells the examiner when the question bank had fewer questions than asked for. */
+const describeShortages = (shortages = []) =>
+  shortages.map((s) => `${TYPE_LABELS[s.type]}: ${s.available} of ${s.requested}`).join('\n');
+
 const ExamFormModal = ({ exam, onClose }) => {
   const { addExam, editExam, actionLoading, actionError } = useExaminer();
   const isEdit = Boolean(exam);
@@ -41,17 +52,26 @@ const ExamFormModal = ({ exam, onClose }) => {
   const [distTechnical, setDistTechnical] = useState(10);
   const [distCoding, setDistCoding] = useState(2);
 
+  // Where the questions come from: 'bank' (stored) or 'ai' (generated, then reviewed)
+  const [questionSource, setQuestionSource] = useState('bank');
+  const [aiQuestions, setAiQuestions] = useState([]);
+  const [paperError, setPaperError] = useState(null);
+  const [savingPaper, setSavingPaper] = useState(false);
+  // Set once a new exam is saved, so trying again after an error doesn't create it twice
+  const [createdExamId, setCreatedExamId] = useState(null);
+
   const {
     register,
     handleSubmit,
     reset,
     setValue,
+    watch,
     formState: { errors },
   } = useForm({
     defaultValues: {
       title: exam?.title || '',
       description: exam?.description || '',
-      category: exam?.category || 'mixed',
+      category: toCategoryId(exam?.category),
       status: exam?.status || 'published',
       assign_all_students: true,
       duration_minutes: exam?.duration_minutes || exam?.settings?.duration_minutes || 60,
@@ -61,6 +81,7 @@ const ExamFormModal = ({ exam, onClose }) => {
       max_attempts: exam?.max_attempts || 1,
       randomize_questions: exam?.randomize_questions ?? exam?.settings?.randomize_questions ?? true,
       randomize_options: exam?.randomize_options ?? exam?.settings?.randomize_options ?? true,
+      camera_required: exam?.camera_required ?? exam?.settings?.camera_required ?? false,
       show_result_immediately: exam?.show_result_immediately ?? true,
       scheduled_start: exam?.scheduled_start || '',
       scheduled_end: exam?.scheduled_end || '',
@@ -68,12 +89,38 @@ const ExamFormModal = ({ exam, onClose }) => {
     },
   });
 
+  // Only the chosen type's questions are shown and used; Mixed Evaluation uses all of them
+  const category = watch('category');
+  const usesType = (type) => category === 'mixed' || category === type;
+  const paperCounts = {
+    aptitude_count: usesType('aptitude') ? distAptitude : 0,
+    reasoning_count: usesType('reasoning') ? distReasoning : 0,
+    technical_count: usesType('technical') ? distTechnical : 0,
+    coding_count: usesType('coding') ? distCoding : 0,
+  };
+
+  const maxMcq = questionSource === 'ai' ? 25 : 50;
+  const maxCoding = questionSource === 'ai' ? 5 : 10;
+  const usedAiQuestions = aiQuestions.filter((q) => usesType(q.category));
+
+  const chooseSource = (source) => {
+    setQuestionSource(source);
+    setPaperError(null);
+    if (source === 'ai') {
+      // The AI writes fewer questions at a time
+      setDistAptitude((n) => Math.min(n, 25));
+      setDistReasoning((n) => Math.min(n, 25));
+      setDistTechnical((n) => Math.min(n, 25));
+      setDistCoding((n) => Math.min(n, 5));
+    }
+  };
+
   useEffect(() => {
     if (exam) {
       reset({
         title: exam.title || '',
         description: exam.description || '',
-        category: exam.category || 'mixed',
+        category: toCategoryId(exam.category),
         status: exam.status || 'published',
         assign_all_students: true,
         duration_minutes: exam.duration_minutes || exam.settings?.duration_minutes || 60,
@@ -83,6 +130,7 @@ const ExamFormModal = ({ exam, onClose }) => {
         max_attempts: exam.max_attempts || 1,
         randomize_questions: exam.randomize_questions ?? exam.settings?.randomize_questions ?? true,
         randomize_options: exam.randomize_options ?? exam.settings?.randomize_options ?? true,
+        camera_required: exam.camera_required ?? exam.settings?.camera_required ?? false,
         show_result_immediately: exam.show_result_immediately ?? true,
         scheduled_start: exam.scheduled_start || '',
         scheduled_end: exam.scheduled_end || '',
@@ -92,6 +140,16 @@ const ExamFormModal = ({ exam, onClose }) => {
   }, [exam, reset]);
 
   const onSubmit = async (data) => {
+    setPaperError(null);
+    if (questionSource === 'ai') {
+      const problem = usedAiQuestions.length
+        ? findDraftProblem(usedAiQuestions)
+        : 'Generate at least one AI question first, or use stored questions.';
+      if (problem) {
+        setPaperError(problem);
+        return;
+      }
+    }
     try {
       const payload = {
         title: data.title,
@@ -106,26 +164,46 @@ const ExamFormModal = ({ exam, onClose }) => {
           negative_marking_ratio: Number(data.negative_marking_ratio),
           randomize_questions: Boolean(data.randomize_questions),
           randomize_options: Boolean(data.randomize_options),
+          camera_required: Boolean(data.camera_required),
         },
       };
 
       let savedExam;
-      if (isEdit) {
-        savedExam = await editExam(exam.id, payload);
+      const existingId = exam?.id || createdExamId;
+      if (existingId) {
+        savedExam = await editExam(existingId, payload);
       } else {
         savedExam = await addExam(payload);
+        setCreatedExamId(savedExam?.id ?? null);
+      }
+
+      if (questionSource === 'ai') {
+        setSavingPaper(true);
+        try {
+          await saveReviewedPaper(
+            savedExam.id,
+            usedAiQuestions.map(({ key, explanation, ...question }) => ({ ...question, marks: Number(question.marks) }))
+          );
+        } catch (err) {
+          setPaperError(`The exam was saved, but its questions were not: ${getApiError(err, 'please try again.')}`);
+          return;
+        } finally {
+          setSavingPaper(false);
+        }
+        onClose();
+        return;
       }
 
       // If user configured automated paper distribution and exam has an ID
-      if (savedExam?.id && (distAptitude > 0 || distReasoning > 0 || distTechnical > 0 || distCoding > 0)) {
+      if (savedExam?.id && totalQuestionsSum > 0) {
         try {
-          await generateExamPaper(savedExam.id, {
-            aptitude_count: distAptitude,
-            reasoning_count: distReasoning,
-            technical_count: distTechnical,
-            coding_count: distCoding,
-          });
-        } catch (_) { }
+          const paper = await generateExamPaper(savedExam.id, paperCounts);
+          if (paper.shortages?.length) {
+            alert(`The exam was saved, but the question bank has too few questions:\n${describeShortages(paper.shortages)}`);
+          }
+        } catch (err) {
+          alert(`The exam was saved, but its questions were not added: ${getApiError(err, 'please try again.')}`);
+        }
       }
 
       onClose();
@@ -137,13 +215,11 @@ const ExamFormModal = ({ exam, onClose }) => {
     try {
       setAutoGenLoading(true);
       setAutoGenSuccess(null);
-      const res = await generateExamPaper(exam.id, {
-        aptitude_count: distAptitude,
-        reasoning_count: distReasoning,
-        technical_count: distTechnical,
-        coding_count: distCoding,
-      });
+      const res = await generateExamPaper(exam.id, paperCounts);
       setAutoGenSuccess(res?.message || 'Exam paper successfully assembled!');
+      if (res?.shortages?.length) {
+        alert(`The question bank has too few questions:\n${describeShortages(res.shortages)}`);
+      }
     } catch (err) {
       alert('Failed to assemble paper: ' + (err?.response?.data?.detail || err.message));
     } finally {
@@ -151,7 +227,7 @@ const ExamFormModal = ({ exam, onClose }) => {
     }
   };
 
-  const totalQuestionsSum = Number(distAptitude) + Number(distReasoning) + Number(distTechnical) + Number(distCoding);
+  const totalQuestionsSum = Object.values(paperCounts).reduce((sum, count) => sum + count, 0);
 
   return (
     <div
@@ -372,6 +448,21 @@ const ExamFormModal = ({ exam, onClose }) => {
                     <input
                       className="form-check-input"
                       type="checkbox"
+                      id="camera_required"
+                      {...register('camera_required')}
+                    />
+                    <label className="form-check-label small fw-semibold" htmlFor="camera_required">
+                      <i className="bi bi-camera-video-fill text-primary me-1" />
+                      Require camera during the exam
+                    </label>
+                    <div className="text-muted" style={{ fontSize: '0.75rem' }}>
+                      The exam is submitted after 3 warnings for no face in the camera
+                    </div>
+                  </div>
+                  <div className="form-check form-switch">
+                    <input
+                      className="form-check-input"
+                      type="checkbox"
                       id="randomize_questions"
                       {...register('randomize_questions')}
                     />
@@ -463,10 +554,38 @@ const ExamFormModal = ({ exam, onClose }) => {
                 <h6 className="fw-bold mb-0 pb-2 border-bottom d-flex align-items-center gap-2">
                   <i className="bi bi-grid-3x3-gap-fill text-primary" /> Question Distribution
                 </h6>
+                <div className="btn-group w-100" role="group" aria-label="Question source">
+                  <input
+                    type="radio"
+                    className="btn-check"
+                    name="question_source"
+                    id="source-bank"
+                    checked={questionSource === 'bank'}
+                    onChange={() => chooseSource('bank')}
+                  />
+                  <label className="btn btn-outline-primary" htmlFor="source-bank">
+                    <i className="bi bi-database me-2" />
+                    Use Stored Questions
+                  </label>
+                  <input
+                    type="radio"
+                    className="btn-check"
+                    name="question_source"
+                    id="source-ai"
+                    checked={questionSource === 'ai'}
+                    onChange={() => chooseSource('ai')}
+                  />
+                  <label className="btn btn-outline-primary" htmlFor="source-ai">
+                    <i className="bi bi-stars me-2" />
+                    Generate with AI
+                  </label>
+                </div>
                 <div className="alert alert-info border-0 rounded-3 mb-3 small d-flex align-items-center gap-2">
                   <i className="bi bi-info-circle-fill fs-5" />
                   <span>
-                    Define the topic-wise question distribution. The system will automatically select matching questions from the Question Bank into this exam paper.
+                    {questionSource === 'ai'
+                      ? `Set how many questions you want (up to ${maxMcq} of each type, ${maxCoding} coding), then generate and check them below.`
+                      : 'Set how many questions you want. They are picked at random from the Question Bank.'}
                   </span>
                 </div>
 
@@ -477,69 +596,93 @@ const ExamFormModal = ({ exam, onClose }) => {
                   </h6>
 
                   <div className="row g-3">
-                    <div className="col-md-6">
-                      <label className="form-label small fw-semibold text-muted">Aptitude Questions</label>
-                      <div className="input-group">
-                        <span className="input-group-text bg-light"><i className="bi bi-calculator text-primary" /></span>
-                        <input
-                          type="number"
-                          min="0"
-                          max="50"
-                          className="form-control"
-                          value={distAptitude}
-                          onChange={(e) => setDistAptitude(Math.max(0, parseInt(e.target.value) || 0))}
-                        />
+                    {usesType('aptitude') && (
+                      <div className="col-md-6">
+                        <label className="form-label small fw-semibold text-muted">Aptitude Questions</label>
+                        <div className="input-group">
+                          <span className="input-group-text bg-light"><i className="bi bi-calculator text-primary" /></span>
+                          <input
+                            type="number"
+                            min="0"
+                            max={maxMcq}
+                            className="form-control"
+                            value={distAptitude}
+                            onChange={(e) => setDistAptitude(Math.min(maxMcq, Math.max(0, parseInt(e.target.value) || 0)))}
+                          />
+                        </div>
                       </div>
-                    </div>
+                    )}
 
-                    <div className="col-md-6">
-                      <label className="form-label small fw-semibold text-muted">Logical Reasoning</label>
-                      <div className="input-group">
-                        <span className="input-group-text bg-light"><i className="bi bi-puzzle text-info" /></span>
-                        <input
-                          type="number"
-                          min="0"
-                          max="50"
-                          className="form-control"
-                          value={distReasoning}
-                          onChange={(e) => setDistReasoning(Math.max(0, parseInt(e.target.value) || 0))}
-                        />
+                    {usesType('reasoning') && (
+                      <div className="col-md-6">
+                        <label className="form-label small fw-semibold text-muted">Logical Reasoning</label>
+                        <div className="input-group">
+                          <span className="input-group-text bg-light"><i className="bi bi-puzzle text-info" /></span>
+                          <input
+                            type="number"
+                            min="0"
+                            max={maxMcq}
+                            className="form-control"
+                            value={distReasoning}
+                            onChange={(e) => setDistReasoning(Math.min(maxMcq, Math.max(0, parseInt(e.target.value) || 0)))}
+                          />
+                        </div>
                       </div>
-                    </div>
+                    )}
 
-                    <div className="col-md-6">
-                      <label className="form-label small fw-semibold text-muted">Technical CS Core</label>
-                      <div className="input-group">
-                        <span className="input-group-text bg-light"><i className="bi bi-cpu text-warning" /></span>
-                        <input
-                          type="number"
-                          min="0"
-                          max="50"
-                          className="form-control"
-                          value={distTechnical}
-                          onChange={(e) => setDistTechnical(Math.max(0, parseInt(e.target.value) || 0))}
-                        />
+                    {usesType('technical') && (
+                      <div className="col-md-6">
+                        <label className="form-label small fw-semibold text-muted">Technical CS Core</label>
+                        <div className="input-group">
+                          <span className="input-group-text bg-light"><i className="bi bi-cpu text-warning" /></span>
+                          <input
+                            type="number"
+                            min="0"
+                            max={maxMcq}
+                            className="form-control"
+                            value={distTechnical}
+                            onChange={(e) => setDistTechnical(Math.min(maxMcq, Math.max(0, parseInt(e.target.value) || 0)))}
+                          />
+                        </div>
                       </div>
-                    </div>
+                    )}
 
-                    <div className="col-md-6">
-                      <label className="form-label small fw-semibold text-muted">Programming / Coding</label>
-                      <div className="input-group">
-                        <span className="input-group-text bg-light"><i className="bi bi-code-slash text-success" /></span>
-                        <input
-                          type="number"
-                          min="0"
-                          max="10"
-                          className="form-control"
-                          value={distCoding}
-                          onChange={(e) => setDistCoding(Math.max(0, parseInt(e.target.value) || 0))}
-                        />
+                    {usesType('coding') && (
+                      <div className="col-md-6">
+                        <label className="form-label small fw-semibold text-muted">Programming / Coding</label>
+                        <div className="input-group">
+                          <span className="input-group-text bg-light"><i className="bi bi-code-slash text-success" /></span>
+                          <input
+                            type="number"
+                            min="0"
+                            max={maxCoding}
+                            className="form-control"
+                            value={distCoding}
+                            onChange={(e) => setDistCoding(Math.min(maxCoding, Math.max(0, parseInt(e.target.value) || 0)))}
+                          />
+                        </div>
                       </div>
-                    </div>
+                    )}
                   </div>
                 </div>
 
-                {isEdit && (
+                {questionSource === 'ai' && (
+                  <AiQuestionBuilder
+                    counts={{
+                      aptitude: paperCounts.aptitude_count,
+                      reasoning: paperCounts.reasoning_count,
+                      technical: paperCounts.technical_count,
+                      coding: paperCounts.coding_count,
+                    }}
+                    questions={usedAiQuestions}
+                    onChange={(change) => {
+                      setPaperError(null);
+                      setAiQuestions(change);
+                    }}
+                  />
+                )}
+
+                {isEdit && questionSource === 'bank' && (
                   <div className="d-flex justify-content-end">
                     <button
                       type="button"
@@ -559,6 +702,12 @@ const ExamFormModal = ({ exam, onClose }) => {
               </section>
             </div>
 
+            {paperError && (
+              <div className="alert alert-danger rounded-0 border-0 mb-0 small px-4" role="alert" id="paper-error">
+                {paperError}
+              </div>
+            )}
+
             {/* Footer */}
             <div className="modal-footer border-0 bg-light p-3 px-4">
               <button
@@ -572,9 +721,9 @@ const ExamFormModal = ({ exam, onClose }) => {
               <button
                 type="submit"
                 className="btn btn-primary rounded-3 px-4 d-flex align-items-center gap-2"
-                disabled={actionLoading}
+                disabled={actionLoading || savingPaper}
               >
-                {actionLoading ? (
+                {actionLoading || savingPaper ? (
                   <>
                     <span className="spinner-border spinner-border-sm" />
                     Saving...

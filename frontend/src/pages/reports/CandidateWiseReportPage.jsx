@@ -1,4 +1,5 @@
 import React, { useState, useCallback, useEffect, useMemo } from 'react';
+import { getFirstName } from '../../utils/names';
 import { Link } from 'react-router-dom';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid,
@@ -301,7 +302,7 @@ const CandidateWiseReportPage = () => {
     .sort((a, b) => (b.score ?? b.marks_obtained ?? 0) - (a.score ?? a.marks_obtained ?? 0))
     .slice(0, 10)
     .map(r => ({
-      name: (r.candidate_name || r.student_name || r.name || `#${r.rank}`).split(' ')[0],
+      name: getFirstName(r.candidate_name || r.student_name || r.name || `#${r.rank}`),
       score: r.score ?? r.marks_obtained ?? 0,
     }));
 

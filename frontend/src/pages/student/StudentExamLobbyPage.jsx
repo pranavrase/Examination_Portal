@@ -214,6 +214,12 @@ const StudentExamLobbyPage = () => {
                 <i className="bi bi-check2-circle text-primary mt-0.5"></i>
                 <div><strong>Auto-Saving:</strong> Your chosen options and coding solutions are automatically saved and synced to the cloud.</div>
               </li>
+              {exam?.settings?.camera_required && (
+                <li className="list-group-item d-flex align-items-start gap-2 py-2.5">
+                  <i className="bi bi-camera-video-fill text-primary mt-0.5"></i>
+                  <div><strong>Camera Required:</strong> You will turn on your camera before the timer starts. If your face is not visible, you get a warning. The 3rd warning submits your exam.</div>
+                </li>
+              )}
               <li className="list-group-item d-flex align-items-start gap-2 py-2.5">
                 <i className="bi bi-shield-exclamation text-warning mt-0.5"></i>
                 <div><strong>Strict Proctoring Policy:</strong> Tab switches, window blurring, and external application focus will trigger immediate warnings and lead to auto-termination.</div>

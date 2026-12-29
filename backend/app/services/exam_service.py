@@ -146,6 +146,7 @@ def create_exam(db: Session, exam_in: ExamCreate, creator_id: int) -> Exam:
             negative_marking_ratio=exam_in.settings.negative_marking_ratio,
             randomize_questions=exam_in.settings.randomize_questions,
             randomize_options=exam_in.settings.randomize_options,
+            camera_required=exam_in.settings.camera_required,
         )
         db.add(settings)
 

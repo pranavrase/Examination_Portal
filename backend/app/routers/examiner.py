@@ -1,8 +1,8 @@
 import random
 from datetime import datetime, timezone, timedelta
-from typing import Optional, List, Any, Dict
+from typing import Optional, List, Any, Dict, Literal
 from fastapi import APIRouter, Depends, Query, HTTPException, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import func, desc
 
@@ -16,7 +16,7 @@ from app.models.attempt import ExamAttempt, AttemptAnswer, CodingSubmission
 from app.models.result import Result, Ranking
 from app.models.log import ActivityLog, TabSwitchLog
 from app.models.notification import Notification
-from app.services import activity_log_service
+from app.services import activity_log_service, ai_question_service, camera_service
 from app.schemas.exam import (
     ExamCreate,
     ExamUpdate,
@@ -51,6 +51,23 @@ class PaperGenerationRequest(BaseModel):
     difficulty_easy_pct: int = Field(default=40, ge=0, le=100)
     difficulty_medium_pct: int = Field(default=40, ge=0, le=100)
     difficulty_hard_pct: int = Field(default=20, ge=0, le=100)
+
+
+class AIQuestionRequest(BaseModel):
+    kind: Literal["aptitude", "reasoning", "technical", "coding"]
+    count: int = Field(..., ge=1, le=25)
+    difficulty: Literal["easy", "medium", "hard"] = "medium"
+    topic: Optional[str] = Field(None, max_length=200)
+
+    @model_validator(mode="after")
+    def limit_coding(self):
+        if self.kind == "coding" and self.count > 5:
+            raise ValueError("At most 5 coding questions can be generated at a time")
+        return self
+
+
+class ReviewedPaperRequest(BaseModel):
+    questions: List[QuestionCreate] = Field(..., min_length=1, max_length=100)
 
 
 class NotificationCreateRequest(BaseModel):
@@ -299,6 +316,7 @@ def list_my_exams(
             "negative_marking_ratio": float(settings.negative_marking_ratio) if settings else None,
             "randomize_questions": settings.randomize_questions if settings else False,
             "randomize_options": settings.randomize_options if settings else False,
+            "camera_required": settings.camera_required if settings else False,
             "question_count": q_count,
             "total_questions": q_count,
             "candidates_assigned": candidates_assigned,
@@ -420,6 +438,7 @@ def duplicate_exam(
             negative_marking_ratio=orig_settings.negative_marking_ratio,
             randomize_questions=orig_settings.randomize_questions,
             randomize_options=orig_settings.randomize_options,
+            camera_required=orig_settings.camera_required,
         )
         db.add(cloned_settings)
 
@@ -471,6 +490,13 @@ def toggle_publish_endpoint(
 # 3. Automated Question Selection & Exam Paper Creation
 # ─────────────────────────────────────────────────────────────────────────────
 
+def _replace_exam_questions(db: Session, exam_id: int, question_ids: List[int]) -> None:
+    db.query(ExamQuestion).filter(ExamQuestion.exam_id == exam_id).delete()
+    for order, question_id in enumerate(question_ids, start=1):
+        db.add(ExamQuestion(exam_id=exam_id, question_id=question_id, question_order=order))
+    db.commit()
+
+
 @router.post(
     "/exams/{exam_id}/generate-paper",
     status_code=status.HTTP_200_OK,
@@ -485,49 +511,70 @@ def generate_exam_paper(
     exam_service.get_managed_exam(db=db, exam_id=exam_id, current_user=current_user)
 
     all_questions = db.query(Question).options(joinedload(Question.category)).all()
-    
-    aptitude_pool = [q for q in all_questions if q.question_type == "mcq" and "aptitude" in (q.category.name if q.category else "")]
-    reasoning_pool = [q for q in all_questions if q.question_type == "mcq" and "reasoning" in (q.category.name if q.category else "")]
-    technical_pool = [q for q in all_questions if q.question_type == "mcq" and "technical" in (q.category.name if q.category else "")]
-    coding_pool = [q for q in all_questions if q.question_type == "coding"]
 
-    generic_mcq = [q for q in all_questions if q.question_type == "mcq"]
+    def mcq_pool(name):
+        return [
+            q for q in all_questions
+            if q.question_type == "mcq" and q.category and name in q.category.name.lower()
+        ]
 
-    selected_ids = []
-    
-    def pick_random(pool, count):
-        if not pool:
-            return random.sample(generic_mcq, min(count, len(generic_mcq)))
-        return random.sample(pool, min(count, len(pool)))
+    wanted = {
+        "aptitude": (mcq_pool("aptitude"), dist.aptitude_count),
+        "reasoning": (mcq_pool("reasoning"), dist.reasoning_count),
+        "technical": (mcq_pool("technical"), dist.technical_count),
+        "coding": ([q for q in all_questions if q.question_type == "coding"], dist.coding_count),
+    }
 
-    selected_ids.extend([q.id for q in pick_random(aptitude_pool, dist.aptitude_count)])
-    selected_ids.extend([q.id for q in pick_random(reasoning_pool, dist.reasoning_count)])
-    selected_ids.extend([q.id for q in pick_random(technical_pool, dist.technical_count)])
-    selected_ids.extend([q.id for q in pick_random(coding_pool, dist.coding_count)])
+    # A type with too few stored questions stays short; it is never filled with another type
+    selected_ids, breakdown, shortages = [], {}, []
+    for name, (pool, count) in wanted.items():
+        picked = random.sample(pool, min(count, len(pool)))
+        selected_ids.extend(q.id for q in picked)
+        breakdown[name] = len(picked)
+        if len(picked) < count:
+            shortages.append({"type": name, "requested": count, "available": len(picked)})
 
     unique_ids = list(dict.fromkeys(selected_ids))
-
-    db.query(ExamQuestion).filter(ExamQuestion.exam_id == exam_id).delete()
-    for idx, qid in enumerate(unique_ids, start=1):
-        db.add(ExamQuestion(
-            exam_id=exam_id,
-            question_id=qid,
-            question_order=idx,
-        ))
-
-    db.commit()
+    _replace_exam_questions(db, exam_id, unique_ids)
 
     return {
         "message": f"Successfully assembled exam paper with {len(unique_ids)} questions",
         "exam_id": exam_id,
         "total_selected": len(unique_ids),
-        "breakdown": {
-            "aptitude": dist.aptitude_count,
-            "reasoning": dist.reasoning_count,
-            "technical": dist.technical_count,
-            "coding": dist.coding_count,
-        }
+        "breakdown": breakdown,
+        "shortages": shortages,
     }
+
+
+@router.post(
+    "/ai-questions",
+    status_code=status.HTTP_200_OK,
+    summary="Draft questions with AI, for the examiner to review",
+)
+def generate_ai_questions(request: AIQuestionRequest):
+    return {"questions": ai_question_service.generate_drafts(
+        kind=request.kind, count=request.count, difficulty=request.difficulty, topic=request.topic,
+    )}
+
+
+@router.post(
+    "/exams/{exam_id}/reviewed-paper",
+    status_code=status.HTTP_201_CREATED,
+    summary="Save reviewed questions to the bank and use them as the exam paper",
+)
+def save_reviewed_paper(
+    exam_id: int,
+    paper: ReviewedPaperRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    exam_service.get_managed_exam(db=db, exam_id=exam_id, current_user=current_user)
+    question_ids = [
+        question_service.create_question(db=db, q_in=q, creator_id=current_user.id).id
+        for q in paper.questions
+    ]
+    _replace_exam_questions(db, exam_id, question_ids)
+    return {"exam_id": exam_id, "total_selected": len(question_ids)}
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -843,6 +890,7 @@ def get_live_monitoring(
     attempts = attempt_q.order_by(ExamAttempt.updated_at.desc()).limit(200).all()
     now = datetime.now(timezone.utc).replace(tzinfo=None)
     sessions = []
+    cameras = camera_service.monitoring_summary(db, attempts)
 
     for att in attempts:
         exam = att.exam
@@ -904,13 +952,17 @@ def get_live_monitoring(
             "total_questions": total_questions,
             "tab_switches": int(tab_switches),
             "activity_status": activity_status,
+            "camera": cameras.get(att.id),
             "ip_address": None,
             "started_at": att.started_at.isoformat() if att.started_at else None,
         })
 
     active_candidates_count = sum(1 for s in sessions if s["status"] == "In Progress")
     completed_count = sum(1 for s in sessions if s["status"] == "Completed")
-    flagged_count = sum(1 for s in sessions if s["tab_switches"] > 0)
+    flagged_count = sum(
+        1 for s in sessions
+        if s["tab_switches"] > 0 or (s["camera"] and s["camera"]["alert_count"] > 0)
+    )
 
 
     return {
@@ -919,6 +971,22 @@ def get_live_monitoring(
         "flagged_count": flagged_count,
         "sessions": sessions,
     }
+
+
+@router.get(
+    "/monitoring/{attempt_id}/camera-alerts",
+    status_code=status.HTTP_200_OK,
+    summary="Camera warnings and alerts of one attempt, with photos",
+)
+def get_camera_alerts(
+    attempt_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    attempt = db.query(ExamAttempt).filter(ExamAttempt.id == attempt_id).first()
+    if not attempt or attempt.exam_id not in _examiner_exam_ids(db, current_user):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Exam attempt not found")
+    return camera_service.list_alerts(db, attempt_id)
 
 
 # ─────────────────────────────────────────────────────────────────────────────

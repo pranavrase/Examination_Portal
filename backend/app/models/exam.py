@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 # pyrefly: ignore [missing-import]
-from sqlalchemy import Column, Integer, BigInteger, String, Text, Numeric, Boolean, DateTime, ForeignKey, CheckConstraint, Index, UniqueConstraint
+from sqlalchemy import Column, Integer, BigInteger, String, Text, Numeric, Boolean, DateTime, ForeignKey, CheckConstraint, Index, UniqueConstraint, false
 # pyrefly: ignore [missing-import]
 from sqlalchemy.orm import relationship
 from app.db.base import Base
@@ -40,6 +40,7 @@ class ExamSettings(Base):
     negative_marking_ratio = Column(Numeric(5, 2), default=0, nullable=False)
     randomize_questions = Column(Boolean, default=False, nullable=False)
     randomize_options = Column(Boolean, default=False, nullable=False)
+    camera_required = Column(Boolean, default=False, server_default=false(), nullable=False)
     created_at = Column(DateTime, default=utc_now, nullable=False)
     updated_at = Column(DateTime, default=utc_now, onupdate=utc_now, nullable=False)
 

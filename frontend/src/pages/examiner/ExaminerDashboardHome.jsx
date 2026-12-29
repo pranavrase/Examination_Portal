@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { ExaminerProvider, useExaminer } from '../../context/ExaminerContext';
+import { getFirstName } from '../../utils/names';
 import { useAuth } from '../../context/AuthContext';
 import AppLayout from '../../layouts/AppLayout';
 import ExaminerStatsCards from '../../components/examiner/ExaminerStatsCards';
@@ -129,7 +130,7 @@ const ExaminerDashboardContent = ({ initialView }) => {
     fetchStats();
   };
 
-  const firstName = user?.full_name?.split(' ')[0] || user?.email?.split('@')[0] || 'Examiner';
+  const firstName = getFirstName(user?.full_name) || user?.email?.split('@')[0] || 'Examiner';
 
   return (
     <div className="container-fluid px-0" id="examiner-workspace-root">

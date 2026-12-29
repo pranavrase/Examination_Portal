@@ -347,9 +347,10 @@ def submit_attempt(
     db: Session,
     attempt_id: int,
     current_user: User,
+    auto_reason: Optional[str] = None,
 ) -> Tuple[ExamAttempt, Optional[Result]]:
     """
-    Manually submit an active exam attempt.
+    Submit an active exam attempt. Pass auto_reason when the system ends it for the student.
     Locks further modifications, records server timestamp, and triggers scoring.
     """
     if not _is_student(current_user):
@@ -416,7 +417,7 @@ def submit_attempt(
     rem = max(0, int(duration_minutes * 60 - elapsed))
 
     # Atomically finalize attempt
-    attempt.status = "submitted"
+    attempt.status = "auto_submitted" if auto_reason else "submitted"
     attempt.submitted_at = now
     attempt.remaining_seconds_snapshot = rem
     attempt.updated_at = now
@@ -435,7 +436,10 @@ def submit_attempt(
         db=db,
         user_id=current_user.id,
         action_type="exam_submit",
-        description=f"Student {current_user.id} manually submitted attempt {attempt.id}",
+        description=(
+            f"Attempt {attempt.id} of student {current_user.id} was submitted automatically: {auto_reason}"
+            if auto_reason else f"Student {current_user.id} manually submitted attempt {attempt.id}"
+        ),
         metadata_json={"attempt_id": attempt.id, "submitted_at": now.isoformat()},
         entity_type="exam_attempt",
         entity_id=attempt.id,

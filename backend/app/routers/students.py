@@ -34,7 +34,24 @@ class PasswordChangeRequest(BaseModel):
     new_password: str = Field(..., min_length=8, description="New password must be at least 8 characters long")
 
 
-@router.get("/{student_id}/exams", status_code=status.HTTP_200_OK)
+def require_own_data_or_staff(
+    student_id: int,
+    current_user: User = Depends(get_current_active_user),
+) -> None:
+    """Students may only read their own records; examiners and admins may read any."""
+    is_staff = any(role.name.lower() in {"admin", "examiner"} for role in current_user.roles)
+    if current_user.id != student_id and not is_staff:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You can only view your own exams and results"
+        )
+
+
+@router.get(
+    "/{student_id}/exams",
+    status_code=status.HTTP_200_OK,
+    dependencies=[Depends(require_own_data_or_staff)],
+)
 def get_student_assigned_exams(
     student_id: int,
     db: Session = Depends(get_db),
@@ -196,7 +213,11 @@ def get_student_assigned_exams(
     return exams_list
 
 
-@router.get("/{student_id}/results", status_code=status.HTTP_200_OK)
+@router.get(
+    "/{student_id}/results",
+    status_code=status.HTTP_200_OK,
+    dependencies=[Depends(require_own_data_or_staff)],
+)
 def get_student_exam_results(
     student_id: int,
     db: Session = Depends(get_db),
@@ -213,6 +234,10 @@ def get_student_exam_results(
         .all()
     )
 
+    ranks = dict(
+        db.query(Ranking.exam_id, Ranking.rank).filter(Ranking.student_id == student_id).all()
+    )
+
     results_list = []
     for res in db_results:
         attempt = db.query(ExamAttempt).filter(ExamAttempt.id == res.attempt_id).first()
@@ -227,7 +252,7 @@ def get_student_exam_results(
             "total_marks": float(res.total_marks_possible),
             "percentage": float(res.percentage),
             "is_passed": res.pass_fail,
-            "rank": "#1",
+            "rank": ranks.get(exam.id) if exam else None,
             "submitted_at": attempt.submitted_at.isoformat() if attempt and attempt.submitted_at else res.created_at.isoformat(),
         })
 
