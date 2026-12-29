@@ -10,6 +10,7 @@ from app.models.attempt import ExamAttempt, AttemptAnswer, CodingSubmission
 from app.models.result import Result
 from app.models.log import ActivityLog
 from app.models.user import User
+from app.services.exam_window import ensure_window_open, get_window
 # Module 2.10: delegate scoring to the dedicated result service
 from app.services import result_service as _result_svc
 
@@ -102,17 +103,7 @@ def start_attempt(
     now = utc_now()
 
     # Validate schedule window
-    if assignment.scheduled_start and now < assignment.scheduled_start:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Exam window has not opened yet",
-        )
-
-    if assignment.scheduled_end and now > assignment.scheduled_end:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Exam window has already closed",
-        )
+    ensure_window_open(exam, assignment, now)
 
     if not exam.settings or not exam.settings.duration_minutes:
         raise HTTPException(
@@ -291,8 +282,9 @@ def get_remaining_time(
         ExamAssignment.exam_id == attempt.exam_id,
         ExamAssignment.student_id == attempt.student_id,
     ).first()
-    if assignment and assignment.scheduled_end:
-        window_rem = max(0, int((assignment.scheduled_end - now).total_seconds()))
+    window_end = get_window(exam, assignment)[1]
+    if window_end:
+        window_rem = max(0, int((window_end - now).total_seconds()))
         rem = min(rem, window_rem)
 
     if rem <= 0 and attempt.status == "in_progress":
@@ -486,7 +478,8 @@ def auto_submit_expired_attempts(db: Session) -> int:
                 ExamAssignment.exam_id == att.exam_id,
                 ExamAssignment.student_id == att.student_id,
             ).first()
-            if assignment and assignment.scheduled_end and now >= assignment.scheduled_end:
+            window_end = get_window(exam, assignment)[1]
+            if window_end and now >= window_end:
                 is_expired = True
 
         if is_expired:

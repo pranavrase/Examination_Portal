@@ -39,7 +39,7 @@ const CameraPreview = ({ stream, attemptId, enabled, onEnded }) => {
         className={`position-fixed rounded-3 overflow-hidden shadow border border-2 bg-black ${
           problem ? 'border-danger' : state === 'multiple_faces' ? 'border-warning' : 'border-success'
         }`}
-        style={{ right: 16, bottom: 88, width: 132, zIndex: 1040, pointerEvents: 'none' }}
+        style={{ right: 16, bottom: 88, width: 'clamp(120px, 14vw, 170px)', zIndex: 1040, pointerEvents: 'none' }}
         id="camera-preview"
       >
         <video
@@ -50,7 +50,8 @@ const CameraPreview = ({ stream, attemptId, enabled, onEnded }) => {
           className="d-block w-100"
           style={{ aspectRatio: '4 / 3', objectFit: 'cover', transform: 'scaleX(-1)' }}
         />
-        <div className="text-white text-center py-1" style={{ fontSize: '0.68rem' }}>
+        <div className="text-white text-center py-1" style={{ fontSize: '0.72rem' }}>
+          <i className="bi bi-record-circle-fill text-danger me-1" />
           {state === 'multiple_faces' ? 'More than one face' : `Camera warnings: ${warnings}/${maxWarnings}`}
         </div>
       </div>

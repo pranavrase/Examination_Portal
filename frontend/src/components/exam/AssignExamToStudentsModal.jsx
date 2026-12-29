@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useExam } from '../../context/ExamContext';
 
+import { toUtc } from '../../utils/examWindow';
+
 const AssignExamToStudentsModal = ({ show, onClose }) => {
   const { currentExam, assignExam, actionLoading, actionError } = useExam();
   const [localError, setLocalError] = useState(null);
@@ -34,8 +36,8 @@ const AssignExamToStudentsModal = ({ show, onClose }) => {
 
       const payload = {
         student_emails: emails,
-        scheduled_start: data.scheduled_start || null,
-        scheduled_end: data.scheduled_end || null
+        scheduled_start: toUtc(data.scheduled_start),
+        scheduled_end: toUtc(data.scheduled_end)
       };
 
       await assignExam(currentExam.id, payload);

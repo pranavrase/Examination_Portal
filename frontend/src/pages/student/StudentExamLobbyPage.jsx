@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import axiosInstance from '../../api/axiosInstance';
 import { useAuth } from '../../context/AuthContext';
+import { formatWindow, getWindowState } from '../../utils/examWindow';
 
 const StudentExamLobbyPage = () => {
   const { examId } = useParams();
@@ -13,6 +14,13 @@ const StudentExamLobbyPage = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [acknowledged, setAcknowledged] = useState(false);
+  const [now, setNow] = useState(Date.now());
+
+  // Open or close the start button as the test window starts or ends
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     const fetchExamDetails = async () => {
@@ -54,7 +62,7 @@ const StudentExamLobbyPage = () => {
   }, [examId]);
 
   const handleStartExam = async () => {
-    if (isCompleted || !acknowledged) return;
+    if (isCompleted || !canOpen || !acknowledged) return;
 
     // Trigger full-screen mode immediately on user click
     try {
@@ -113,6 +121,10 @@ const StudentExamLobbyPage = () => {
     exam?.attempt_status === 'submitted' ||
     exam?.attempt_status === 'auto_submitted'
   );
+  const opensAt = attemptInfo?.scheduled_start || exam?.scheduled_start;
+  const closesAt = attemptInfo?.scheduled_end || exam?.scheduled_end;
+  const windowState = getWindowState(opensAt, closesAt, now);
+  const canOpen = windowState === 'open';
   const effectiveAttemptId = attemptInfo?.attempt_id || exam?.attempt_id || examId;
   const effectiveAttemptStatus = attemptInfo?.status || exam?.attempt_status || 'submitted';
   const submittedAt = attemptInfo?.submitted_at || null;
@@ -156,6 +168,21 @@ const StudentExamLobbyPage = () => {
 
         {/* Quick parameters grid */}
         <div className="card-body p-4 p-md-5">
+          <div
+            id="test-window"
+            className={`p-3 rounded-3 border mb-3 d-flex flex-wrap align-items-center gap-3 ${
+              windowState === 'ended' ? 'border-danger' : windowState === 'upcoming' ? 'border-warning' : 'border-success'
+            }`}
+          >
+            <i className="bi bi-calendar-event fs-4 text-primary"></i>
+            <div className="flex-grow-1">
+              <div className="text-muted small">Test Window</div>
+              <div className="fw-bold text-dark">{formatWindow(opensAt, closesAt)}</div>
+            </div>
+            <span className={`badge ${windowState === 'ended' ? 'text-bg-danger' : windowState === 'upcoming' ? 'text-bg-warning' : 'text-bg-success'}`}>
+              {windowState === 'ended' ? 'Ended' : windowState === 'upcoming' ? 'Not open yet' : 'Open now'}
+            </span>
+          </div>
           <div className="row g-3 mb-4">
             <div className="col-6 col-md-3">
               <div className="p-3 bg-light rounded-3 border text-center h-100">
@@ -264,6 +291,28 @@ const StudentExamLobbyPage = () => {
                   <i className="bi bi-file-earmark-bar-graph-fill"></i>
                   <span>View Result / Scorecard</span>
                 </Link>
+                <Link to="/student" className="btn btn-outline-secondary px-3 py-2 rounded-3">
+                  <i className="bi bi-arrow-left me-1"></i> Return to Dashboard
+                </Link>
+              </div>
+            </div>
+          ) : !canOpen ? (
+            <div
+              id="window-closed"
+              className={`card p-4 rounded-4 mb-4 text-center ${windowState === 'ended' ? 'border-danger' : 'border-warning'}`}
+            >
+              <i className={`bi fs-1 ${windowState === 'ended' ? 'bi-calendar-x text-danger' : 'bi-hourglass-split text-warning'}`}></i>
+              <h4 className="fw-bold mt-2 mb-2">
+                {windowState === 'ended' ? 'The test window has ended' : 'The test window has not opened yet'}
+              </h4>
+              <p className="text-secondary mb-3">
+                {windowState === 'ended'
+                  ? 'This exam can no longer be opened. Contact your examiner if you missed it.'
+                  : 'The start button appears here when the window opens.'}
+                <br />
+                <strong>{formatWindow(opensAt, closesAt)}</strong>
+              </p>
+              <div>
                 <Link to="/student" className="btn btn-outline-secondary px-3 py-2 rounded-3">
                   <i className="bi bi-arrow-left me-1"></i> Return to Dashboard
                 </Link>

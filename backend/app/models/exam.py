@@ -18,6 +18,9 @@ class Exam(Base):
     description = Column(Text, nullable=True)
     created_by = Column(BigInteger, ForeignKey("users.id", ondelete="RESTRICT"), nullable=False, index=True)
     status = Column(String(20), default="draft", nullable=False)
+    # Test window in UTC; empty means no limit on that side
+    scheduled_start = Column(DateTime, nullable=True)
+    scheduled_end = Column(DateTime, nullable=True)
     created_at = Column(DateTime, default=utc_now, nullable=False)
     updated_at = Column(DateTime, default=utc_now, onupdate=utc_now, nullable=False)
 

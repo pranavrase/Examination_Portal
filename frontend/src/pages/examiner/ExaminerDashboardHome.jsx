@@ -7,6 +7,7 @@ import AppLayout from '../../layouts/AppLayout';
 import ExaminerStatsCards from '../../components/examiner/ExaminerStatsCards';
 import ExamListTable from '../../components/examiner/ExamListTable';
 import ExamFormModal from '../../components/examiner/ExamFormModal';
+import { formatWindow } from '../../utils/examWindow';
 import QuestionBankPanel from '../../components/examiner/QuestionBankPanel';
 import CandidateManagementPanel from '../../components/examiner/CandidateManagementPanel';
 import LiveMonitoringPanel from '../../components/examiner/LiveMonitoringPanel';
@@ -314,17 +315,13 @@ const ExaminerDashboardContent = ({ initialView }) => {
                 </div>
 
                 <div className="d-flex flex-column gap-2.5">
-                  {(stats?.upcoming_schedule || [
-                    { id: 1, title: 'Full Stack Aptitude & Coding Assessment', date: 'Tomorrow', time: '10:00 AM - 12:00 PM', duration: '120 mins', status: 'Scheduled' },
-                    { id: 2, title: 'Core Technical Computer Science Exam', date: 'In 3 Days', time: '02:00 PM - 03:30 PM', duration: '90 mins', status: 'Scheduled' },
-                    { id: 3, title: 'Verbal & Abstract Reasoning Test', date: 'Next Monday', time: '11:00 AM - 11:45 AM', duration: '45 mins', status: 'Drafted' },
-                  ]).map((sch) => (
+                  {(stats?.upcoming_schedule || []).map((sch) => (
                     <div key={sch.id} className="p-3 border rounded-3 bg-light d-flex justify-content-between align-items-center">
                       <div>
                         <div className="fw-semibold text-dark small mb-0.5">{sch.title}</div>
                         <div className="text-muted" style={{ fontSize: '0.78rem' }}>
                           <i className="bi bi-clock me-1 text-primary" />
-                          {sch.date} • {sch.time} ({sch.duration})
+                          {formatWindow(sch.scheduled_start, sch.scheduled_end)} ({sch.duration})
                         </div>
                       </div>
                       <span className="badge bg-primary-subtle text-primary rounded-pill px-2.5 py-1">

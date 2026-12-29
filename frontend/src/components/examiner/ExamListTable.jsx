@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useExaminer } from '../../context/ExaminerContext';
 import { duplicateExam, updateExam } from '../../api/examinerApi';
+import { formatWindow, getWindowState } from '../../utils/examWindow';
 
 const STATUS_OPTIONS = [
   { value: '', label: 'All Status' },
@@ -172,7 +173,7 @@ const ExamListTable = ({ onCreateNew, onViewExam, onManageQuestions, onViewResul
                 <tr>
                   <th className="ps-4 py-3 fw-semibold text-muted small">EXAM TITLE</th>
                   <th className="py-3 fw-semibold text-muted small">CATEGORY</th>
-                  <th className="py-3 fw-semibold text-muted small">DURATION</th>
+                  <th className="py-3 fw-semibold text-muted small">DURATION / TEST WINDOW</th>
                   <th className="py-3 fw-semibold text-muted small">QUESTIONS</th>
                   <th className="py-3 fw-semibold text-muted small">STATUS</th>
                   <th className="py-3 fw-semibold text-muted small">CREATED</th>
@@ -198,6 +199,10 @@ const ExamListTable = ({ onCreateNew, onViewExam, onManageQuestions, onViewResul
                     <td className="text-muted small">
                       <i className="bi bi-clock me-1 text-primary" />
                       {exam.duration_minutes ?? exam.duration ?? 60} mins
+                      <div style={{ minWidth: 170 }}>{formatWindow(exam.scheduled_start, exam.scheduled_end)}</div>
+                      {getWindowState(exam.scheduled_start, exam.scheduled_end) === 'ended' && (
+                        <span className="badge text-bg-danger">Test window ended</span>
+                      )}
                     </td>
                     <td>
                       <span className="badge bg-light text-dark border px-2.5 py-1 fw-bold">
@@ -218,13 +223,14 @@ const ExamListTable = ({ onCreateNew, onViewExam, onManageQuestions, onViewResul
                         </button>
                         <button
                           id={`btn-camera-${exam.id}`}
-                          className={`btn btn-sm rounded-3 ${exam.camera_required ? 'btn-primary' : 'btn-light text-secondary'}`}
+                          className={`btn btn-sm rounded-3 ${exam.camera_required ? 'btn-success' : 'btn-light text-secondary'} text-nowrap`}
                           title={exam.camera_required ? 'Camera required: click to turn off' : 'Camera off: click to require it'}
                           aria-pressed={Boolean(exam.camera_required)}
                           onClick={() => handleToggleCamera(exam)}
                           disabled={cameraSavingId === exam.id || exam.status === 'closed'}
                         >
-                          <i className={`bi ${exam.camera_required ? 'bi-camera-video-fill' : 'bi-camera-video-off'}`} />
+                          <i className={`bi ${exam.camera_required ? 'bi-camera-video-fill' : 'bi-camera-video-off'} me-1`} />
+                          {exam.camera_required ? 'On' : 'Off'}
                         </button>
                         <button
                           id={`btn-questions-${exam.id}`}

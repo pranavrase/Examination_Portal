@@ -1,23 +1,11 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
+import { formatWindow } from '../../utils/examWindow';
 
 const UpcomingExamCard = ({ exam }) => {
   const navigate = useNavigate();
   
   if (!exam) return null;
-
-  // Format date and time safely
-  const formattedDate = exam.scheduled_start 
-    ? new Date(exam.scheduled_start).toLocaleDateString(undefined, { 
-        weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' 
-      })
-    : 'Date TBD';
-    
-  const formattedTime = exam.scheduled_start
-    ? new Date(exam.scheduled_start).toLocaleTimeString(undefined, { 
-        hour: '2-digit', minute: '2-digit' 
-      })
-    : 'Time TBD';
 
   const handleViewExam = () => {
     // We navigate to a placeholder exam details/lobby page for now
@@ -44,16 +32,10 @@ const UpcomingExamCard = ({ exam }) => {
         </div>
         
         <div className="row g-3 mb-4">
-          <div className="col-6">
+          <div className="col-12">
             <div className="d-flex align-items-center text-muted small">
               <i className="bi bi-calendar3 me-2 text-primary"></i>
-              {formattedDate}
-            </div>
-          </div>
-          <div className="col-6">
-            <div className="d-flex align-items-center text-muted small">
-              <i className="bi bi-clock me-2 text-primary"></i>
-              {formattedTime}
+              {formatWindow(exam.scheduled_start, exam.scheduled_end)}
             </div>
           </div>
           <div className="col-6">

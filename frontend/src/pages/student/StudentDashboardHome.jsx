@@ -31,11 +31,11 @@ const StudentDashboardHome = () => {
       e.status === 'completed' ||
       Boolean(e.attempt_id) ||
       completedExamIds.has(e.id);
-    const isClosed = e.status === 'closed' || e.status === 'expired';
-    return !isCompleted && !isClosed;
+    return !isCompleted && e.status !== 'closed';
   });
 
-  const pendingCount = pendingAssignedExams.length;
+  // Exams whose test window has ended stay in the list, marked as ended, but are no longer pending
+  const pendingCount = pendingAssignedExams.filter((e) => e.status !== 'expired').length;
   const completedCount = Math.max(
     results.length,
     exams.filter(e => e.status === 'completed' || Boolean(e.attempt_id)).length

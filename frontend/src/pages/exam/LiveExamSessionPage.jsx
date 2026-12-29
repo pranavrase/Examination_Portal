@@ -8,6 +8,8 @@ import RunButton from '../../components/coding/RunButton';
 import SubmitButton from '../../components/coding/SubmitButton';
 import TestCaseResultPanel from '../../components/coding/TestCaseResultPanel';
 import { useProctoringSecurity } from '../../hooks/useProctoringSecurity';
+import { getApiError } from '../../utils/apiError';
+import { formatWindow, getWindowState } from '../../utils/examWindow';
 import CameraCheck from '../../components/exam/CameraCheck';
 import CameraPreview from '../../components/exam/CameraPreview';
 
@@ -92,6 +94,18 @@ const LiveExamSessionPage = () => {
           return;
         }
 
+        // Don't ask for the camera when the exam can't be opened anyway
+        const { scheduled_start: opensAt, scheduled_end: closesAt } = existingAttempt || {};
+        const windowState = getWindowState(opensAt, closesAt);
+        if (windowState !== 'open' && existingAttempt?.status !== 'in_progress') {
+          setError(
+            `${windowState === 'ended' ? 'The test window has ended' : 'The test window has not opened yet'}. ` +
+              `Test window: ${formatWindow(opensAt, closesAt)}.`
+          );
+          setLoading(false);
+          return;
+        }
+
         // The attempt and its timer start in step 3, so the camera check comes first
         if (examData.settings?.camera_required && !cameraStream) {
           setIsResuming(existingAttempt?.status === 'in_progress');
@@ -170,6 +184,13 @@ const LiveExamSessionPage = () => {
               attemptId: conflictAttemptId,
               status: conflictStatus,
             });
+            setLoading(false);
+            return;
+          }
+
+          // The server refused: not assigned, not published, or outside the test window
+          if (errStatus === 400 || errStatus === 403) {
+            setError(getApiError(mcqErr, 'This exam cannot be opened.'));
             setLoading(false);
             return;
           }
@@ -412,7 +433,7 @@ const LiveExamSessionPage = () => {
     attemptId: attemptId || examId,
     maxViolations: 3,
     onTerminate: handleSecurityTermination,
-    enabled: !loading && !isSubmittingFinal && !needsCameraCheck && !cameraEnded,
+    enabled: !loading && !isSubmittingFinal && !needsCameraCheck && !cameraEnded && !error,
   });
 
   const handleCameraReady = (stream) => {
@@ -1189,7 +1210,7 @@ const LiveExamSessionPage = () => {
           </div>
 
           {/* Room for the camera preview, so it never covers question buttons */}
-          {cameraStream && <div className="flex-shrink-0" style={{ height: 140 }} />}
+          {cameraStream && <div className="flex-shrink-0" style={{ height: 165 }} />}
 
           {/* Finish Button in Palette */}
           <div className="mt-auto pt-3 border-top border-secondary border-opacity-25">

@@ -12,6 +12,7 @@ from app.models.attempt import ExamAttempt
 from app.models.result import Result, Ranking
 from app.models.question import Question, QuestionCategory, ExamQuestion
 from app.services import exam_service
+from app.services.exam_window import get_window, iso_utc, window_state
 from app.services.auth_service import authenticate_user
 
 router = APIRouter(
@@ -32,6 +33,10 @@ class ProfileUpdateRequest(BaseModel):
 class PasswordChangeRequest(BaseModel):
     current_password: str = Field(..., description="Current password for verification")
     new_password: str = Field(..., min_length=8, description="New password must be at least 8 characters long")
+
+
+# Exam status shown to students for each test window state
+WINDOW_STATUS = {"open": "available", "upcoming": "upcoming", "ended": "expired"}
 
 
 def require_own_data_or_staff(
@@ -68,6 +73,7 @@ def get_student_assigned_exams(
         .all()
     )
 
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
     assigned_exam_ids = set()
     exams_list = []
     for assign in assignments:
@@ -84,7 +90,10 @@ def get_student_assigned_exams(
             ExamAttempt.status.in_(["submitted", "auto_submitted"])
         ).first()
         
-        exam_status = "completed" if attempt else ("available" if exam.status == "published" else exam.status)
+        start, end = get_window(exam, assign)
+        exam_status = "completed" if attempt else (
+            WINDOW_STATUS[window_state(start, end, now)] if exam.status == "published" else exam.status
+        )
         
         # Derive subject/topic from question categories
         categories = (
@@ -133,8 +142,8 @@ def get_student_assigned_exams(
             "total_marks": float(settings.total_marks) if settings else None,
             "passing_percentage": float(settings.passing_percentage) if settings else None,
             "negative_marking": float(settings.negative_marking_ratio) if settings else None,
-            "scheduled_start": assign.scheduled_start.isoformat() if assign.scheduled_start else datetime.now(timezone.utc).isoformat(),
-            "scheduled_end": assign.scheduled_end.isoformat() if assign.scheduled_end else None,
+            "scheduled_start": iso_utc(start),
+            "scheduled_end": iso_utc(end),
             "assigned_at": assign.assigned_at.isoformat() if assign.assigned_at else None,
             "attempt_id": attempt.id if attempt else None,
         })
@@ -155,7 +164,8 @@ def get_student_assigned_exams(
             ExamAttempt.status.in_(["submitted", "auto_submitted"])
         ).first()
         
-        exam_status = "completed" if attempt else "available"
+        start, end = get_window(exam)
+        exam_status = "completed" if attempt else WINDOW_STATUS[window_state(start, end, now)]
         
         # Derive subject/topic from question categories
         categories = (
@@ -204,8 +214,8 @@ def get_student_assigned_exams(
             "total_marks": float(settings.total_marks) if settings else None,
             "passing_percentage": float(settings.passing_percentage) if settings else None,
             "negative_marking": float(settings.negative_marking_ratio) if settings else None,
-            "scheduled_start": datetime.now(timezone.utc).isoformat(),
-            "scheduled_end": None,
+            "scheduled_start": iso_utc(start),
+            "scheduled_end": iso_utc(end),
             "assigned_at": exam.created_at.isoformat() if exam.created_at else datetime.now(timezone.utc).isoformat(),
             "attempt_id": attempt.id if attempt else None,
         })

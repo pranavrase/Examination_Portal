@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { countFaces, isCameraLive, loadFaceDetector } from '../../utils/faceDetector';
 
 const CAMERA_ERRORS = {
-  NotAllowedError: 'Camera access is blocked. Allow the camera for this site in your browser, then try again.',
+  NotAllowedError: 'Camera access is blocked. Click the camera or lock icon beside the web address, allow the camera, then try again. On Windows, also check Settings > Privacy & security > Camera.',
   NotFoundError: 'No camera was found. Connect one and try again.',
   NotReadableError: 'Another app is using your camera. Close it and try again.',
 };

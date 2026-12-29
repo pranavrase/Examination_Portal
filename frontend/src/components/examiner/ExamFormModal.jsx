@@ -3,6 +3,7 @@ import { useForm } from 'react-hook-form';
 import { useExaminer } from '../../context/ExaminerContext';
 import { generateExamPaper, saveReviewedPaper } from '../../api/examinerApi';
 import { getApiError } from '../../utils/apiError';
+import { toLocalInput, toUtc } from '../../utils/examWindow';
 import AiQuestionBuilder, { findDraftProblem } from './AiQuestionBuilder';
 
 const CATEGORIES = [
@@ -81,16 +82,20 @@ const ExamFormModal = ({ exam, onClose }) => {
       max_attempts: exam?.max_attempts || 1,
       randomize_questions: exam?.randomize_questions ?? exam?.settings?.randomize_questions ?? true,
       randomize_options: exam?.randomize_options ?? exam?.settings?.randomize_options ?? true,
-      camera_required: exam?.camera_required ?? exam?.settings?.camera_required ?? false,
+      // On for new exams; saved exams keep their own setting
+      camera_required: exam ? exam.camera_required ?? exam.settings?.camera_required ?? false : true,
       show_result_immediately: exam?.show_result_immediately ?? true,
-      scheduled_start: exam?.scheduled_start || '',
-      scheduled_end: exam?.scheduled_end || '',
+      scheduled_start: toLocalInput(exam?.scheduled_start),
+      scheduled_end: toLocalInput(exam?.scheduled_end),
       instructions: exam?.instructions || INSTRUCTION_PRESETS[0].text,
     },
   });
 
   // Only the chosen type's questions are shown and used; Mixed Evaluation uses all of them
   const category = watch('category');
+  const cameraRequired = watch('camera_required');
+  const [startAt, endAt, durationMinutes] = watch(['scheduled_start', 'scheduled_end', 'duration_minutes']);
+  const windowMinutes = startAt && endAt ? (new Date(endAt) - new Date(startAt)) / 60000 : null;
   const usesType = (type) => category === 'mixed' || category === type;
   const paperCounts = {
     aptitude_count: usesType('aptitude') ? distAptitude : 0,
@@ -132,8 +137,8 @@ const ExamFormModal = ({ exam, onClose }) => {
         randomize_options: exam.randomize_options ?? exam.settings?.randomize_options ?? true,
         camera_required: exam.camera_required ?? exam.settings?.camera_required ?? false,
         show_result_immediately: exam.show_result_immediately ?? true,
-        scheduled_start: exam.scheduled_start || '',
-        scheduled_end: exam.scheduled_end || '',
+        scheduled_start: toLocalInput(exam.scheduled_start),
+        scheduled_end: toLocalInput(exam.scheduled_end),
         instructions: exam.instructions || INSTRUCTION_PRESETS[0].text,
       });
     }
@@ -157,6 +162,8 @@ const ExamFormModal = ({ exam, onClose }) => {
         instructions: data.instructions,
         status: data.status || 'published',
         assign_all_students: Boolean(data.assign_all_students),
+        scheduled_start: toUtc(data.scheduled_start),
+        scheduled_end: toUtc(data.scheduled_end),
         settings: {
           duration_minutes: Number(data.duration_minutes),
           total_marks: Number(data.total_marks),
@@ -375,7 +382,7 @@ const ExamFormModal = ({ exam, onClose }) => {
                 <div className="row g-3">
                   <div className="col-md-6">
                     <label className="form-label fw-semibold small text-muted text-uppercase mb-1">
-                      Scheduled Start Date/Time
+                      Test Opens (From)
                     </label>
                     <input
                       type="datetime-local"
@@ -385,13 +392,52 @@ const ExamFormModal = ({ exam, onClose }) => {
                   </div>
                   <div className="col-md-6">
                     <label className="form-label fw-semibold small text-muted text-uppercase mb-1">
-                      Scheduled End Date/Time
+                      Test Closes (To)
                     </label>
                     <input
                       type="datetime-local"
-                      className="form-control rounded-3"
-                      {...register('scheduled_end')}
+                      className={`form-control rounded-3 ${errors.scheduled_end ? 'is-invalid' : ''}`}
+                      {...register('scheduled_end', {
+                        validate: (value, form) => {
+                          if (!value) return true;
+                          if (form.scheduled_start && value <= form.scheduled_start) return 'The end must be after the start';
+                          if (!isEdit && new Date(value) <= new Date()) return 'The end must be in the future';
+                          return true;
+                        },
+                      })}
                     />
+                    {errors.scheduled_end && <div className="invalid-feedback">{errors.scheduled_end.message}</div>}
+                  </div>
+                  <div className="col-12 mt-1 small text-muted">
+                    Students can open the exam only between these times. At the closing time, exams still in progress are
+                    submitted automatically. Leave a field empty for no limit.
+                    {windowMinutes > 0 && windowMinutes < Number(durationMinutes) && (
+                      <div className="text-warning fw-semibold">
+                        This window is shorter than the {durationMinutes} minute duration, so students get less time.
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Camera */}
+                <div
+                  className={`p-3 rounded-3 border d-flex align-items-center gap-3 ${
+                    cameraRequired ? 'border-success bg-success bg-opacity-10' : 'border-secondary bg-light'
+                  }`}
+                >
+                  <i className={`bi fs-3 ${cameraRequired ? 'bi-camera-video-fill text-success' : 'bi-camera-video-off text-secondary'}`} />
+                  <div className="flex-grow-1">
+                    <label className="fw-semibold mb-0" htmlFor="camera_required">
+                      Camera monitoring: {cameraRequired ? 'ON' : 'OFF'}
+                    </label>
+                    <div className="text-muted small">
+                      {cameraRequired
+                        ? 'Students must turn on their camera. The exam is submitted after 3 warnings for no face.'
+                        : 'Students will not be asked for their camera.'}
+                    </div>
+                  </div>
+                  <div className="form-check form-switch fs-4 mb-0">
+                    <input className="form-check-input" type="checkbox" id="camera_required" {...register('camera_required')} />
                   </div>
                 </div>
 
@@ -444,21 +490,6 @@ const ExamFormModal = ({ exam, onClose }) => {
 
                 {/* Toggles */}
                 <div className="p-3 bg-light rounded-3 d-flex flex-column gap-2">
-                  <div className="form-check form-switch">
-                    <input
-                      className="form-check-input"
-                      type="checkbox"
-                      id="camera_required"
-                      {...register('camera_required')}
-                    />
-                    <label className="form-check-label small fw-semibold" htmlFor="camera_required">
-                      <i className="bi bi-camera-video-fill text-primary me-1" />
-                      Require camera during the exam
-                    </label>
-                    <div className="text-muted" style={{ fontSize: '0.75rem' }}>
-                      The exam is submitted after 3 warnings for no face in the camera
-                    </div>
-                  </div>
                   <div className="form-check form-switch">
                     <input
                       className="form-check-input"

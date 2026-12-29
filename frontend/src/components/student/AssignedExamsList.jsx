@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { formatWindow } from '../../utils/examWindow';
 
 const AssignedExamsList = ({ exams, loading, error }) => {
   const navigate = useNavigate();
@@ -26,7 +27,7 @@ const AssignedExamsList = ({ exams, loading, error }) => {
 
   // Filter out completed ones, keep assigned/upcoming/active
   const activeExams = exams.filter(exam => 
-    (exam.status !== 'completed' && exam.status !== 'closed' && exam.status !== 'expired' && !exam.attempt_id) &&
+    (exam.status !== 'completed' && exam.status !== 'closed' && !exam.attempt_id) &&
     (exam.title?.toLowerCase().includes(searchTerm.toLowerCase()) || 
      exam.subject?.toLowerCase().includes(searchTerm.toLowerCase()))
   );
@@ -48,9 +49,12 @@ const AssignedExamsList = ({ exams, loading, error }) => {
   const getStatusBadge = (status) => {
     switch (status?.toLowerCase()) {
       case 'active':
+      case 'available':
         return <span className="badge bg-success bg-opacity-10 text-success">Active Now</span>;
       case 'upcoming':
         return <span className="badge bg-info bg-opacity-10 text-info">Upcoming</span>;
+      case 'expired':
+        return <span className="badge bg-danger bg-opacity-10 text-danger">Test Window Ended</span>;
       case 'assigned':
       default:
         return <span className="badge bg-secondary bg-opacity-10 text-secondary">Assigned</span>;
@@ -58,7 +62,7 @@ const AssignedExamsList = ({ exams, loading, error }) => {
   };
 
   const getActionBtn = (exam) => {
-    const isReady = exam.status?.toLowerCase() === 'active';
+    const isReady = ['active', 'available'].includes(exam.status?.toLowerCase());
     
     return (
       <button 
@@ -102,7 +106,7 @@ const AssignedExamsList = ({ exams, loading, error }) => {
               <thead className="table-light">
                 <tr>
                   <th className="px-4 py-3 border-0">Exam Title</th>
-                  <th className="py-3 border-0">Date & Time</th>
+                  <th className="py-3 border-0">Test Window (From - To)</th>
                   <th className="py-3 border-0">Duration</th>
                   <th className="py-3 border-0">Status</th>
                   <th className="px-4 py-3 border-0 text-end">Action</th>
@@ -116,14 +120,8 @@ const AssignedExamsList = ({ exams, loading, error }) => {
                       <div className="text-muted small">{exam.subject || exam.type || 'General'}</div>
                     </td>
                     <td className="py-3">
-                      {exam.scheduled_start ? (
-                        <>
-                          <div><i className="bi bi-calendar3 me-1 text-muted"></i> {new Date(exam.scheduled_start).toLocaleDateString()}</div>
-                          <div className="small text-muted"><i className="bi bi-clock me-1"></i> {new Date(exam.scheduled_start).toLocaleTimeString(undefined, {hour: '2-digit', minute:'2-digit'})}</div>
-                        </>
-                      ) : (
-                        <span className="text-muted">Not scheduled</span>
-                      )}
+                      <i className="bi bi-calendar3 me-1 text-muted"></i>
+                      {formatWindow(exam.scheduled_start, exam.scheduled_end)}
                     </td>
                     <td className="py-3">
                       {exam.duration_minutes || exam.duration ? `${exam.duration_minutes || exam.duration} mins` : '--'}

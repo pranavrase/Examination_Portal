@@ -8,6 +8,7 @@ from app.models.exam import Exam, ExamSettings, ExamAssignment
 from app.models.question import Question, McqOption, CodingQuestion, ExamQuestion
 from app.models.attempt import ExamAttempt, AttemptAnswer, CodingSubmission
 from app.models.user import User
+from app.services.exam_window import get_window
 
 
 def utc_now() -> datetime:
@@ -119,7 +120,8 @@ def validate_attempt_access(
         ExamAssignment.exam_id == attempt.exam_id,
         ExamAssignment.student_id == attempt.student_id,
     ).first()
-    if assignment and assignment.scheduled_end and now > assignment.scheduled_end:
+    window_end = get_window(attempt.exam, assignment)[1]
+    if window_end and now > window_end:
         try:
             from app.services.security_monitoring import record_security_event
             record_security_event(

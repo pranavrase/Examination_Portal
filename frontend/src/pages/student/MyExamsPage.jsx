@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useStudent } from '../../context/StudentContext';
 
+import { formatWindow } from '../../utils/examWindow';
+
 const MyExamsPage = () => {
   const navigate = useNavigate();
   const { exams, loadingExams, examsError, fetchExams } = useStudent();
@@ -27,7 +29,7 @@ const MyExamsPage = () => {
         return <span className="badge bg-secondary bg-opacity-10 text-secondary border border-secondary border-opacity-25"><i className="bi bi-check-circle me-1"></i> Completed</span>;
       case 'expired':
       case 'closed':
-        return <span className="badge bg-danger bg-opacity-10 text-danger border border-danger border-opacity-25"><i className="bi bi-x-circle me-1"></i> Expired</span>;
+        return <span className="badge bg-danger bg-opacity-10 text-danger border border-danger border-opacity-25"><i className="bi bi-x-circle me-1"></i> Test Window Ended</span>;
       default:
         return <span className="badge bg-light text-dark border">{status || 'Assigned'}</span>;
     }
@@ -93,7 +95,7 @@ const MyExamsPage = () => {
                   { id: 'available', label: 'Available Now' },
                   { id: 'upcoming', label: 'Upcoming' },
                   { id: 'completed', label: 'Completed' },
-                  { id: 'expired', label: 'Expired' },
+                  { id: 'expired', label: 'Ended' },
                 ].map((tab) => (
                   <button
                     key={tab.id}
@@ -187,7 +189,7 @@ const MyExamsPage = () => {
                           </div>
                           <div className="small text-muted">
                             <i className="bi bi-calendar3 me-1"></i>
-                            {exam.scheduled_start ? new Date(exam.scheduled_start).toLocaleDateString() : 'Self-Paced'}
+                            {formatWindow(exam.scheduled_start, exam.scheduled_end)}
                           </div>
                         </td>
                         <td className="py-3">

@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 from typing import List, Optional, Dict, Any
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session, joinedload
@@ -122,10 +123,24 @@ def get_managed_exam(db: Session, exam_id: int, current_user: User) -> Exam:
     return exam
 
 
+def _validate_window(start: Optional[datetime], end: Optional[datetime]) -> None:
+    if start and end and end <= start:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="The end date and time must be after the start",
+        )
+
+
 def create_exam(db: Session, exam_in: ExamCreate, creator_id: int) -> Exam:
     """
     Create a new Exam along with its 1-to-1 ExamSettings within a transaction.
     """
+    _validate_window(exam_in.scheduled_start, exam_in.scheduled_end)
+    if exam_in.scheduled_end and exam_in.scheduled_end <= datetime.now(timezone.utc).replace(tzinfo=None):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="The end date and time must be in the future",
+        )
     try:
         initial_status = getattr(exam_in, "status", None) or "draft"
         combined_desc = _format_description_and_instructions(exam_in.description, getattr(exam_in, "instructions", None))
@@ -134,6 +149,8 @@ def create_exam(db: Session, exam_in: ExamCreate, creator_id: int) -> Exam:
             description=combined_desc,
             created_by=creator_id,
             status=initial_status,
+            scheduled_start=exam_in.scheduled_start,
+            scheduled_end=exam_in.scheduled_end,
         )
         db.add(exam)
         db.flush()  # Populates exam.id
@@ -186,9 +203,19 @@ def update_exam(db: Session, exam_id: int, exam_in: ExamUpdate, current_user: Us
             detail="Cannot modify a closed exam",
         )
 
+    # Only change the window when it was sent; sending null removes that limit
+    window = {
+        field: getattr(exam_in, field) if field in exam_in.model_fields_set else getattr(exam, field)
+        for field in ("scheduled_start", "scheduled_end")
+    }
+    _validate_window(window["scheduled_start"], window["scheduled_end"])
+
     try:
         if exam_in.title is not None:
             exam.title = exam_in.title.strip()
+
+        exam.scheduled_start = window["scheduled_start"]
+        exam.scheduled_end = window["scheduled_end"]
 
         # Handle description and instructions updates
         new_desc = exam_in.description if exam_in.description is not None else exam.description

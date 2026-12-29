@@ -1,6 +1,10 @@
 from datetime import datetime
-from typing import List, Optional
-from pydantic import BaseModel, Field, ConfigDict, model_validator
+from typing import Annotated, List, Optional
+from pydantic import AfterValidator, BaseModel, Field, ConfigDict, field_serializer, model_validator
+
+from app.services.exam_window import iso_utc, to_utc_naive
+
+UtcDatetime = Annotated[datetime, AfterValidator(to_utc_naive)]
 
 
 # ---------------------------------------------------------------------------
@@ -50,6 +54,8 @@ class ExamCreate(BaseModel):
     instructions: Optional[str] = Field(None, description="Optional candidate guidelines and instructions")
     status: Optional[str] = Field(default="draft", description="Initial exam status: draft or published")
     assign_all_students: Optional[bool] = Field(default=False, description="Whether to automatically assign all active students upon creation")
+    scheduled_start: Optional[UtcDatetime] = Field(None, description="When the test window opens")
+    scheduled_end: Optional[UtcDatetime] = Field(None, description="When the test window closes")
     settings: ExamSettingsCreate
 
     @model_validator(mode="after")
@@ -65,6 +71,8 @@ class ExamUpdate(BaseModel):
     instructions: Optional[str] = Field(None, description="Updated candidate instructions")
     status: Optional[str] = Field(None, description="Updated exam status: draft, published, or closed")
     assign_all_students: Optional[bool] = Field(default=None, description="Whether to assign all active students")
+    scheduled_start: Optional[UtcDatetime] = Field(None, description="When the test window opens")
+    scheduled_end: Optional[UtcDatetime] = Field(None, description="When the test window closes")
     settings: Optional[ExamSettingsUpdate] = Field(None, description="Updated exam settings")
 
     @model_validator(mode="after")
@@ -81,11 +89,17 @@ class ExamResponse(BaseModel):
     instructions: Optional[str] = None
     created_by: int
     status: str
+    scheduled_start: Optional[datetime] = None
+    scheduled_end: Optional[datetime] = None
     settings: Optional[ExamSettingsResponse] = None
     created_at: datetime
     updated_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+    @field_serializer("scheduled_start", "scheduled_end")
+    def serialize_window(self, value: Optional[datetime]) -> Optional[str]:
+        return iso_utc(value)
 
 
 class ExamDetailResponse(ExamResponse):
@@ -106,8 +120,8 @@ class ExamListResponse(BaseModel):
 class ExamAssignmentCreate(BaseModel):
     student_ids: Optional[List[int]] = Field(None, description="List of student user IDs to assign")
     student_id: Optional[int] = Field(None, description="Single student user ID to assign")
-    scheduled_start: Optional[datetime] = Field(None, description="Scheduled start time")
-    scheduled_end: Optional[datetime] = Field(None, description="Scheduled end time")
+    scheduled_start: Optional[UtcDatetime] = Field(None, description="Scheduled start time")
+    scheduled_end: Optional[UtcDatetime] = Field(None, description="Scheduled end time")
 
     @model_validator(mode="after")
     def validate_assignment_payload(self):

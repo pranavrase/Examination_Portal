@@ -31,6 +31,7 @@ from app.schemas.question import (
     QuestionResponse,
 )
 from app.services import exam_service, question_service, result_service
+from app.services.exam_window import iso_utc
 
 router = APIRouter(
     prefix="/examiner",
@@ -184,14 +185,17 @@ def get_examiner_stats(
             "created_at": e.created_at.isoformat() if e.created_at else None,
         })
 
-    # Upcoming exam schedule
+    # Upcoming exam schedule: exams whose test window has not ended, the earliest first
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    not_ended = [e for e in exams_list if e.status != "closed" and not (e.scheduled_end and e.scheduled_end <= now)]
+    not_ended.sort(key=lambda e: (e.scheduled_start is None, e.scheduled_start or now))
     upcoming_schedule = []
-    for e in exams_list[:4]:
+    for e in not_ended[:4]:
         upcoming_schedule.append({
             "id": e.id,
             "title": e.title,
-            "date": (e.created_at + timedelta(days=2)).strftime("%b %d, %Y") if e.created_at else "Upcoming",
-            "time": "10:00 AM - 12:00 PM",
+            "scheduled_start": iso_utc(e.scheduled_start),
+            "scheduled_end": iso_utc(e.scheduled_end),
             "duration": f"{e.settings.duration_minutes if e.settings else 'N/A'} mins",
             "status": "Scheduled" if e.status == "published" else "Drafted",
             "category": "Aptitude & Technical",
@@ -310,6 +314,8 @@ def list_my_exams(
             "exam_type": "Mixed Evaluation",
             "status": e.status,
             "is_published": e.status == "published",
+            "scheduled_start": iso_utc(e.scheduled_start),
+            "scheduled_end": iso_utc(e.scheduled_end),
             "duration_minutes": settings.duration_minutes if settings else None,
             "total_marks": float(settings.total_marks) if settings else None,
             "passing_percentage": float(settings.passing_percentage) if settings else None,
@@ -335,6 +341,7 @@ def list_my_exams(
 
 @router.post(
     "/exams",
+    response_model=ExamResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Create examination with full configuration",
 )

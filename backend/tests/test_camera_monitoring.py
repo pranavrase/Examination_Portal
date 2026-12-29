@@ -166,9 +166,11 @@ def test_column_is_added_to_an_existing_database():
     with engine.begin() as conn:
         conn.execute(text("CREATE TABLE exam_settings (id INTEGER PRIMARY KEY)"))
         conn.execute(text("INSERT INTO exam_settings (id) VALUES (1)"))
+        conn.execute(text("CREATE TABLE exams (id INTEGER PRIMARY KEY)"))
     add_missing_columns(engine)
     add_missing_columns(engine)
     assert "camera_required" in {c["name"] for c in inspect(engine).get_columns("exam_settings")}
+    assert {"scheduled_start", "scheduled_end"} <= {c["name"] for c in inspect(engine).get_columns("exams")}
     with engine.connect() as conn:
         assert not conn.execute(text("SELECT camera_required FROM exam_settings")).scalar()
 
