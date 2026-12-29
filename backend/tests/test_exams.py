@@ -162,8 +162,8 @@ def test_04_examiner_can_retrieve_own_exam(client, db_session):
     assert data["settings"] is not None
 
 
-def test_05_examiner_cannot_modify_another_examiners_exam(client, db_session):
-    """5. Examiner cannot view or modify another examiner's exam."""
+def test_05_examiner_can_view_but_not_modify_another_examiners_exam(client, db_session):
+    """5. Examiner can view another examiner's exam, but not change it."""
     examiner1 = db_session.query(User).filter(User.email == "examiner1@example.com").first()
     examiner2 = db_session.query(User).filter(User.email == "examiner2@example.com").first()
 
@@ -174,9 +174,9 @@ def test_05_examiner_cannot_modify_another_examiners_exam(client, db_session):
     create_res = client.post("/exams", json=sample_exam_payload("Exam 1"), headers=headers1)
     exam_id = create_res.json()["id"]
 
-    # Examiner 2 tries to view Exam 1
+    # Examiner 2 can view Exam 1
     get_res = client.get(f"/exams/{exam_id}", headers=headers2)
-    assert get_res.status_code == 403
+    assert get_res.status_code == 200
 
     # Examiner 2 tries to update Exam 1
     update_res = client.put(f"/exams/{exam_id}", json={"title": "Hacked Title"}, headers=headers2)
@@ -440,7 +440,7 @@ def test_20_database_rollback_works_on_failure(client, db_session):
 
 
 def test_21_list_exams_filtering_and_pagination(client, db_session):
-    """21. List exams respects ownership, search, and pagination."""
+    """21. Examiners and admins list every exam, with search and pagination."""
     examiner1 = db_session.query(User).filter(User.email == "examiner1@example.com").first()
     examiner2 = db_session.query(User).filter(User.email == "examiner2@example.com").first()
     admin = db_session.query(User).filter(User.email == "admin@example.com").first()
@@ -456,11 +456,11 @@ def test_21_list_exams_filtering_and_pagination(client, db_session):
     # Examiner 2 creates 1 exam
     client.post("/exams", json=sample_exam_payload("Chemistry 101"), headers=headers2)
 
-    # Examiner 1 lists exams (should only see 2)
+    # Examiner 1 also sees the exam of Examiner 2
     list1 = client.get("/exams", headers=headers1).json()
-    assert list1["total"] == 2
+    assert list1["total"] == 3
     titles1 = [e["title"] for e in list1["items"]]
-    assert "Chemistry 101" not in titles1
+    assert "Chemistry 101" in titles1
 
     # Admin lists exams (should see all 3)
     list_admin = client.get("/exams", headers=headers_admin).json()

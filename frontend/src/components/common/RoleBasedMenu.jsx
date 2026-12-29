@@ -34,7 +34,7 @@ const RoleBasedMenu = ({ onItemClick, isCollapsed = false }) => {
       {isAdmin && (
         <div className="menu-section">
           {!isCollapsed && (
-            <div className="text-uppercase text-danger fw-bold px-3 mb-2 tracking-wider d-flex align-items-center gap-1.5" style={{ fontSize: '0.68rem', letterSpacing: '0.08em' }}>
+            <div className="text-uppercase text-danger fw-bold px-3 py-1 mb-2 tracking-wider d-flex align-items-center gap-2" style={{ fontSize: '0.68rem', letterSpacing: '0.08em' }}>
               <i className="bi bi-shield-shaded" style={{ fontSize: '0.75rem' }} />
               Administration
             </div>
@@ -69,6 +69,20 @@ const RoleBasedMenu = ({ onItemClick, isCollapsed = false }) => {
                 {!isCollapsed && <span>System Activity Logs</span>}
               </NavLink>
             </li>
+            <li className="nav-item">
+              <NavLink
+                to="/admin/exam-photos"
+                className={({ isActive }) =>
+                  `nav-link d-flex ${isCollapsed ? 'justify-content-center' : 'align-items-center gap-3'} ${isCollapsed ? 'px-1' : 'px-3'} py-2 rounded-3 text-white transition-all ${
+                    isActive ? 'active bg-danger text-white fw-semibold shadow-sm' : 'opacity-75 hover-opacity-100'
+                  }`
+                }
+                onClick={handleClick}
+              >
+                <i className={`bi bi-images ${isCollapsed ? 'fs-4' : 'fs-5'}`} />
+                {!isCollapsed && <span>Exam Photos</span>}
+              </NavLink>
+            </li>
           </ul>
         </div>
       )}
@@ -77,7 +91,7 @@ const RoleBasedMenu = ({ onItemClick, isCollapsed = false }) => {
       {(isExaminer || isAdmin) && (
         <div className="menu-section">
           {!isCollapsed && (
-            <div className="text-uppercase text-warning fw-bold px-3 mb-2 tracking-wider d-flex align-items-center gap-1.5" style={{ fontSize: '0.68rem', letterSpacing: '0.08em' }}>
+            <div className="text-uppercase text-warning fw-bold px-3 py-1 mb-2 tracking-wider d-flex align-items-center gap-2" style={{ fontSize: '0.68rem', letterSpacing: '0.08em' }}>
               <i className="bi bi-shield-lock-fill" style={{ fontSize: '0.75rem' }} />
               Examiner Workspace
             </div>
@@ -277,7 +291,7 @@ const RoleBasedMenu = ({ onItemClick, isCollapsed = false }) => {
       {isStudent && (
         <div className="menu-section">
           {!isCollapsed && (
-            <div className="text-uppercase text-primary fw-bold px-3 mb-2 tracking-wider d-flex align-items-center gap-1.5" style={{ fontSize: '0.68rem', letterSpacing: '0.08em' }}>
+            <div className="text-uppercase text-primary fw-bold px-3 py-1 mb-2 tracking-wider d-flex align-items-center gap-2" style={{ fontSize: '0.68rem', letterSpacing: '0.08em' }}>
               <i className="bi bi-mortarboard-fill" style={{ fontSize: '0.75rem' }} />
               Candidate Portal
             </div>

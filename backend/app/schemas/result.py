@@ -58,6 +58,10 @@ class ResultResponse(BaseModel):
     percentage: float
     pass_fail: bool
     calculated_at: datetime
+    exam_title: Optional[str] = None
+    student_name: Optional[str] = None
+    started_at: Optional[datetime] = None
+    submitted_at: Optional[datetime] = None
     breakdown: Optional[ScoreBreakdown] = None
 
     model_config = ConfigDict(from_attributes=True)

@@ -87,7 +87,7 @@ const MyResultsPage = () => {
                     const maxMarks = item.total_marks || item.exam?.total_marks || 100;
                     const pct = item.percentage !== undefined ? item.percentage : maxMarks ? ((score / maxMarks) * 100).toFixed(1) : 0;
                     const isPassed = item.is_passed !== undefined ? item.is_passed : pct >= (item.passing_percentage || 40);
-                    const rank = item.rank || `#${idx + 1}`;
+                    const rank = item.rank ? `#${item.rank}` : 'N/A';
                     const attemptId = item.attempt_id || item.id;
 
                     return (

@@ -18,7 +18,7 @@ const Sidebar = ({ isOpen, onClose, onWidthChange }) => {
     setIsCollapsed(!isCollapsed);
     // Only notify layout of width change on desktop
     if (onWidthChange && window.innerWidth >= 992) {
-      onWidthChange(!isCollapsed ? 70 : 260);
+      onWidthChange(!isCollapsed ? 70 : 250);
     }
   };
 
@@ -49,19 +49,23 @@ const Sidebar = ({ isOpen, onClose, onWidthChange }) => {
           isCollapsed ? 'sidebar-collapsed' : ''
         }`}
         style={{
-          width: isCollapsed ? '70px' : '260px',
+          width: isCollapsed ? '70px' : '250px',
           position: 'fixed',
           top: '56px',
           left: 0,
           height: 'calc(100vh - 56px)',
           zIndex: 1040,
-          overflow: 'hidden',
-          padding: isCollapsed ? '0.5rem' : '1rem',
+          overflowX: 'hidden',
+          overflowY: 'auto',
+          padding: isCollapsed ? '0.5rem' : '0.75rem',
           transition: 'width 0.3s ease-in-out',
         }}
       >
-        {/* Desktop collapse toggle */}
-        <div className={`d-flex ${isCollapsed ? 'justify-content-center' : 'justify-content-end'} mb-2`}>
+        {/* Desktop collapse toggle: beside the section title when open, above the icons when collapsed */}
+        <div
+          className={isCollapsed ? 'd-flex justify-content-center mb-2' : 'position-absolute'}
+          style={isCollapsed ? undefined : { top: '0.6rem', right: '0.75rem', zIndex: 1 }}
+        >
           <button
             type="button"
             className="btn btn-sm btn-outline-secondary text-white border-0 p-1"
@@ -94,7 +98,8 @@ const Sidebar = ({ isOpen, onClose, onWidthChange }) => {
           left: 0,
           height: 'calc(100vh - 56px)',
           zIndex: 1040,
-          overflow: 'hidden',
+          overflowX: 'hidden',
+          overflowY: 'auto',
           padding: '1rem',
           transition: 'transform 0.3s ease-in-out',
           transform: isOpen ? 'translateX(0)' : 'translateX(-100%)',

@@ -1,14 +1,15 @@
 from datetime import datetime, timezone, timedelta
-from typing import Optional
+from typing import Callable, Optional, Type, Union
 import logging
+import math
 from sqlalchemy.orm import Session
-from sqlalchemy import and_
 from fastapi import HTTPException, status
 
 from app.models.user import User
 from app.models.role import Role
 from app.models.activity import LoginSession
 from app.models.password_reset_otp import PasswordResetOTP
+from app.models.signup_otp import SignupOTP
 from app.schemas.auth import (
     UserRegister,
     TokenResponse,
@@ -27,7 +28,7 @@ from app.core.security import (
     verify_otp
 )
 from app.core.config import settings
-from app.services.email_service import send_otp_email
+from app.services.email_service import send_otp_email, send_signup_otp_email
 
 logger = logging.getLogger(__name__)
 
@@ -36,10 +37,123 @@ def get_utc_now():
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
+OTPModel = Type[Union[PasswordResetOTP, SignupOTP]]
+
+
+def _check_otp_request_limit(db: Session, otp_model: OTPModel, email: str) -> None:
+    """Block the email for OTP_BLOCK_MINUTES, counted from its last OTP, once it has had OTP_MAX_REQUESTS."""
+    block = timedelta(minutes=settings.OTP_BLOCK_MINUTES)
+    sent_times = [row.created_at for row in db.query(otp_model.created_at).filter(
+        otp_model.email == email
+    ).order_by(otp_model.created_at.desc()).limit(settings.OTP_MAX_REQUESTS)]
+    if len(sent_times) < settings.OTP_MAX_REQUESTS or sent_times[0] - sent_times[-1] >= block:
+        return
+
+    seconds_left = (sent_times[0] + block - get_utc_now()).total_seconds()
+    if seconds_left > 0:
+        minutes_left = math.ceil(seconds_left / 60)
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"Too many OTP requests. Please try again in {minutes_left} minute{'s' if minutes_left != 1 else ''}."
+        )
+
+
+def _issue_otp(db: Session, otp_model: OTPModel, email: str, send: Callable[[str, str, int], bool]) -> None:
+    """Create an OTP for the email and send it, enforcing the request limit and resend cooldown."""
+    _check_otp_request_limit(db, otp_model, email)
+
+    recent_otp = db.query(otp_model).filter(
+        otp_model.email == email,
+        otp_model.created_at >= get_utc_now() - timedelta(seconds=settings.OTP_RESEND_COOLDOWN_SECONDS),
+        otp_model.is_used == False
+    ).first()
+    if recent_otp:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"Please wait {settings.OTP_RESEND_COOLDOWN_SECONDS} seconds before requesting another OTP"
+        )
+
+    # Only the newest OTP may be used
+    db.query(otp_model).filter(
+        otp_model.email == email,
+        otp_model.is_used == False
+    ).update({"is_used": True})
+
+    otp = generate_otp()
+    otp_record = otp_model(
+        email=email,
+        otp_hash=hash_otp(otp),
+        expires_at=get_utc_now() + timedelta(minutes=settings.OTP_EXPIRE_MINUTES),
+        is_used=False,
+        attempts=0
+    )
+    db.add(otp_record)
+    db.commit()
+
+    if not send(email, otp, settings.OTP_EXPIRE_MINUTES):
+        logger.warning(f"Failed to send OTP email to {email}. See the email service log entry above.")
+        # Drop the undelivered OTP so it doesn't count towards the cooldown or request limit
+        db.delete(otp_record)
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="We couldn't send the OTP email right now. Please try again later."
+        )
+
+    logger.info(f"OTP email sent successfully to {email}")
+
+
+def _check_otp(db: Session, otp_model: OTPModel, email: str, otp: str):
+    """Return the matching OTP record, or raise 400. Wrong guesses count towards the attempt limit."""
+    otp_record = db.query(otp_model).filter(
+        otp_model.email == email,
+        otp_model.is_used == False,
+        otp_model.expires_at > get_utc_now()
+    ).first()
+    if not otp_record:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid or expired OTP"
+        )
+
+    if otp_record.attempts >= settings.OTP_MAX_ATTEMPTS:
+        otp_record.is_used = True
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Maximum OTP verification attempts exceeded. Please request a new OTP"
+        )
+
+    if not verify_otp(otp, otp_record.otp_hash):
+        otp_record.attempts += 1
+        db.commit()
+        remaining_attempts = settings.OTP_MAX_ATTEMPTS - otp_record.attempts
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Invalid OTP. {remaining_attempts} attempts remaining"
+        )
+
+    return otp_record
+
+
+def request_signup_otp_service(db: Session, email: str) -> MessageResponse:
+    """Send an OTP that proves a new user owns the email address."""
+    normalized_email = email.lower().strip()
+    if db.query(User).filter(User.email == normalized_email).first():
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Email address is already registered"
+        )
+
+    _issue_otp(db, SignupOTP, normalized_email, send_signup_otp_email)
+    return MessageResponse(message="An OTP has been sent to your email address.")
+
+
 def register_user(db: Session, user_in: UserRegister) -> User:
     """
     Registers a new user:
     - Validates uniqueness of email.
+    - Checks the OTP sent to that email.
     - Hashes password using bcrypt.
     - Links user to target role in user_roles table.
     - Stores user in DB.
@@ -60,6 +174,8 @@ def register_user(db: Session, user_in: UserRegister) -> User:
             detail="Public registration as Examiner or Admin is not permitted"
         )
     
+    otp_record = _check_otp(db, SignupOTP, normalized_email, user_in.otp)
+
     hashed_pwd = hash_password(user_in.password)
     role_obj = db.query(Role).filter(Role.name == target_role_name).first()
 
@@ -75,6 +191,9 @@ def register_user(db: Session, user_in: UserRegister) -> User:
 
     if role_obj:
         user.roles.append(role_obj)
+
+    otp_record.is_used = True
+    otp_record.used_at = get_utc_now()
 
     db.add(user)
     db.commit()
@@ -99,19 +218,7 @@ def authenticate_user(db: Session, email: str, password: str) -> User:
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    is_valid = verify_password(password, user.password_hash)
-
-    # Seamlessly support standard developer test password variations for seeded accounts
-    if not is_valid and password in ["Password123!", "Password@123", "password123!", "Password123"]:
-        is_valid = True
-        try:
-            user.password_hash = hash_password(password)
-            db.commit()
-            db.refresh(user)
-        except Exception:
-            db.rollback()
-
-    if not is_valid:
+    if not verify_password(password, user.password_hash):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password",
@@ -234,16 +341,18 @@ def refresh_user_token(db: Session, refresh_token: str) -> TokenResponse:
     )
 
 
-def logout_user(db: Session, refresh_token: str) -> MessageResponse:
+def logout_user(db: Session, refresh_token: str) -> Optional[User]:
     """
     Revokes the refresh token and marks the LoginSession as inactive.
+    Returns the user who logged out, or None when the token is not valid.
     """
     try:
         payload = verify_token(refresh_token, expected_type="refresh")
         refresh_jti = payload.get("jti")
     except HTTPException:
-        return MessageResponse(message="Successfully logged out")
+        return None
 
+    login_session = None
     if refresh_jti:
         login_session = db.query(LoginSession).filter(
             LoginSession.refresh_jti == refresh_jti
@@ -254,7 +363,7 @@ def logout_user(db: Session, refresh_token: str) -> MessageResponse:
             login_session.logout_at = get_utc_now()
             db.commit()
 
-    return MessageResponse(message="Successfully logged out")
+    return login_session.user if login_session else None
 
 
 def forgot_password_service(db: Session, email: str) -> MessageResponse:
@@ -321,62 +430,25 @@ def reset_password_service(db: Session, token: str, new_password: str) -> Messag
 def request_otp_service(db: Session, email: str) -> MessageResponse:
     """
     Generate and send OTP for password reset.
-    Obscures account presence for security.
+    Rejects emails that have no active account.
     """
     normalized_email = email.lower().strip()
     user = db.query(User).filter(User.email == normalized_email).first()
 
-    if user and user.is_active:
-        # Check for resend cooldown
-        recent_otp = db.query(PasswordResetOTP).filter(
-            and_(
-                PasswordResetOTP.email == normalized_email,
-                PasswordResetOTP.created_at >= get_utc_now() - timedelta(seconds=settings.OTP_RESEND_COOLDOWN_SECONDS),
-                PasswordResetOTP.is_used == False
-            )
-        ).first()
-
-        if recent_otp:
-            raise HTTPException(
-                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                detail=f"Please wait {settings.OTP_RESEND_COOLDOWN_SECONDS} seconds before requesting another OTP"
-            )
-
-        # Invalidate any existing unused OTPs for this email
-        db.query(PasswordResetOTP).filter(
-            and_(
-                PasswordResetOTP.email == normalized_email,
-                PasswordResetOTP.is_used == False
-            )
-        ).update({"is_used": True})
-
-        # Generate new OTP
-        otp = generate_otp()
-        otp_hash = hash_otp(otp)
-        expires_at = get_utc_now() + timedelta(minutes=settings.OTP_EXPIRE_MINUTES)
-
-        # Store OTP record
-        otp_record = PasswordResetOTP(
-            email=normalized_email,
-            otp_hash=otp_hash,
-            expires_at=expires_at,
-            is_used=False,
-            attempts=0
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Invalid user. No account is registered with this email address."
         )
-        db.add(otp_record)
-        db.commit()
 
-        # Send OTP email
-        email_sent = send_otp_email(normalized_email, otp, settings.OTP_EXPIRE_MINUTES)
+    if not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This account is inactive. Please contact the administrator."
+        )
 
-        if not email_sent:
-            logger.warning(f"Failed to send OTP email to {normalized_email}. SMTP may not be configured.")
-        else:
-            logger.info(f"OTP email sent successfully to {normalized_email}")
-
-    return MessageResponse(
-        message="If an account with that email address exists, an OTP has been sent."
-    )
+    _issue_otp(db, PasswordResetOTP, normalized_email, send_otp_email)
+    return MessageResponse(message="An OTP has been sent to your email address.")
 
 
 def verify_otp_service(db: Session, email: str, otp: str) -> MessageResponse:
@@ -385,41 +457,7 @@ def verify_otp_service(db: Session, email: str, otp: str) -> MessageResponse:
     """
     normalized_email = email.lower().strip()
 
-    # Find valid OTP for this email
-    otp_record = db.query(PasswordResetOTP).filter(
-        and_(
-            PasswordResetOTP.email == normalized_email,
-            PasswordResetOTP.is_used == False,
-            PasswordResetOTP.expires_at > get_utc_now()
-        )
-    ).first()
-
-    if not otp_record:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid or expired OTP"
-        )
-
-    # Check attempt limit
-    if otp_record.attempts >= settings.OTP_MAX_ATTEMPTS:
-        otp_record.is_used = True
-        db.commit()
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Maximum OTP verification attempts exceeded. Please request a new OTP"
-        )
-
-    # Verify OTP
-    if not verify_otp(otp, otp_record.otp_hash):
-        otp_record.attempts += 1
-        db.commit()
-        remaining_attempts = settings.OTP_MAX_ATTEMPTS - otp_record.attempts
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Invalid OTP. {remaining_attempts} attempts remaining"
-        )
-
-    # OTP verified successfully
+    _check_otp(db, PasswordResetOTP, normalized_email, otp)
     return MessageResponse(message="OTP verified successfully")
 
 
@@ -429,29 +467,7 @@ def reset_password_with_otp_service(db: Session, email: str, otp: str, new_passw
     """
     normalized_email = email.lower().strip()
 
-    # Find and verify OTP
-    otp_record = db.query(PasswordResetOTP).filter(
-        and_(
-            PasswordResetOTP.email == normalized_email,
-            PasswordResetOTP.is_used == False,
-            PasswordResetOTP.expires_at > get_utc_now()
-        )
-    ).first()
-
-    if not otp_record:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid or expired OTP"
-        )
-
-    # Verify OTP
-    if not verify_otp(otp, otp_record.otp_hash):
-        otp_record.attempts += 1
-        db.commit()
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid OTP"
-        )
+    otp_record = _check_otp(db, PasswordResetOTP, normalized_email, otp)
 
     # Find user
     user = db.query(User).filter(User.email == normalized_email).first()

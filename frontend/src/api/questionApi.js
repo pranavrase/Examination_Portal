@@ -47,6 +47,16 @@ export const deleteQuestion = async (id) => {
 };
 
 /**
+ * Delete several questions (Admin only). Questions in an exam or already answered are skipped.
+ * @param {number[]} ids
+ * @returns {Promise<{ deleted: number, skipped: number[] }>}
+ */
+export const deleteQuestions = async (ids) => {
+  const response = await axiosInstance.post('/questions/bulk-delete', { ids });
+  return response.data;
+};
+
+/**
  * Save test cases for a coding question
  * @param {string|number} id
  * @param {Array} testCases

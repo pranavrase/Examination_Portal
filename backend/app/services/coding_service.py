@@ -53,6 +53,12 @@ def validate_attempt_owner(attempt: ExamAttempt, current_user: User) -> None:
         )
 
 
+def validate_attempt_viewer(attempt: ExamAttempt, current_user: User) -> None:
+    """Any examiner may read an attempt; changing one stays with validate_attempt_owner."""
+    if not _is_examiner(current_user):
+        validate_attempt_owner(attempt, current_user)
+
+
 def validate_coding_attempt(db: Session, attempt_id: int, current_user: User) -> ExamAttempt:
     attempt = db.query(ExamAttempt).filter(ExamAttempt.id == attempt_id).first()
     if not attempt:
@@ -397,7 +403,7 @@ def get_submission_by_id(
             detail=f"Coding submission with ID {submission_id} not found",
         )
 
-    validate_attempt_owner(submission.attempt, current_user)
+    validate_attempt_viewer(submission.attempt, current_user)
 
     # Fetch test cases for safe mapping
     test_cases = db.query(CodingTestCase).filter(
@@ -455,7 +461,7 @@ def list_attempt_submissions(
             detail=f"Exam attempt with ID {attempt_id} not found",
         )
 
-    validate_attempt_owner(attempt, current_user)
+    validate_attempt_viewer(attempt, current_user)
 
     submissions = db.query(CodingSubmission).options(
         joinedload(CodingSubmission.coding_question)

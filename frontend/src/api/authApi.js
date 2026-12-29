@@ -20,6 +20,11 @@ export const getStoredRefreshToken = () => {
   return localStorage.getItem(REFRESH_TOKEN_KEY);
 };
 
+export const requestSignupOTP = async (emailData) => {
+  const response = await axiosInstance.post('/auth/register/request-otp', emailData);
+  return response.data;
+};
+
 export const registerUser = async (userData) => {
   const response = await axiosInstance.post('/auth/register', userData);
   return response.data;

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useExaminer } from '../../context/ExaminerContext';
-import { duplicateExam } from '../../api/examinerApi';
+import { duplicateExam, updateExam } from '../../api/examinerApi';
+import ExamDates from './ExamDates';
 
 const STATUS_OPTIONS = [
   { value: '', label: 'All Status' },
@@ -24,6 +25,7 @@ const ExamListTable = ({ onCreateNew, onViewExam, onManageQuestions, onViewResul
   const [statusFilter, setStatusFilter] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const [duplicatingId, setDuplicatingId] = useState(null);
+  const [cameraSavingId, setCameraSavingId] = useState(null);
 
   const handleSearch = (e) => {
     e.preventDefault();
@@ -46,6 +48,19 @@ const ExamListTable = ({ onCreateNew, onViewExam, onManageQuestions, onViewResul
       alert('Failed to duplicate exam');
     } finally {
       setDuplicatingId(null);
+    }
+  };
+
+  // Saves only the camera switch, so the exam's questions stay as they are
+  const handleToggleCamera = async (exam) => {
+    try {
+      setCameraSavingId(exam.id);
+      await updateExam(exam.id, { settings: { camera_required: !exam.camera_required } });
+      await fetchExams(search, statusFilter);
+    } catch (err) {
+      alert(err?.response?.data?.detail || 'Failed to change the camera setting');
+    } finally {
+      setCameraSavingId(null);
     }
   };
 
@@ -78,7 +93,7 @@ const ExamListTable = ({ onCreateNew, onViewExam, onManageQuestions, onViewResul
             <span>Examinations Directory</span>
           </h5>
           <p className="text-muted small mb-0">
-            {exams.length} examination{exams.length !== 1 ? 's' : ''} available under your supervision
+            {exams.length} examination{exams.length !== 1 ? 's' : ''} from all examiners and admins
           </p>
         </div>
 
@@ -158,7 +173,7 @@ const ExamListTable = ({ onCreateNew, onViewExam, onManageQuestions, onViewResul
                 <tr>
                   <th className="ps-4 py-3 fw-semibold text-muted small">EXAM TITLE</th>
                   <th className="py-3 fw-semibold text-muted small">CATEGORY</th>
-                  <th className="py-3 fw-semibold text-muted small">DURATION</th>
+                  <th className="py-3 fw-semibold text-muted small">DURATION / TEST WINDOW</th>
                   <th className="py-3 fw-semibold text-muted small">QUESTIONS</th>
                   <th className="py-3 fw-semibold text-muted small">STATUS</th>
                   <th className="py-3 fw-semibold text-muted small">CREATED</th>
@@ -170,6 +185,12 @@ const ExamListTable = ({ onCreateNew, onViewExam, onManageQuestions, onViewResul
                   <tr key={exam.id} className="border-top">
                     <td className="ps-4 py-3">
                       <div className="fw-semibold text-dark">{exam.title}</div>
+                      {exam.created_by_name && (
+                        <div className="text-muted small">
+                          <i className="bi bi-person me-1" />
+                          Created by {exam.created_by_name}
+                        </div>
+                      )}
                       {exam.description && (
                         <div className="text-muted small text-truncate" style={{ maxWidth: 240 }}>
                           {exam.description}
@@ -184,6 +205,7 @@ const ExamListTable = ({ onCreateNew, onViewExam, onManageQuestions, onViewResul
                     <td className="text-muted small">
                       <i className="bi bi-clock me-1 text-primary" />
                       {exam.duration_minutes ?? exam.duration ?? 60} mins
+                      <ExamDates exam={exam} onSaved={() => fetchExams(search, statusFilter)} />
                     </td>
                     <td>
                       <span className="badge bg-light text-dark border px-2.5 py-1 fw-bold">
@@ -194,18 +216,31 @@ const ExamListTable = ({ onCreateNew, onViewExam, onManageQuestions, onViewResul
                     <td className="text-muted small">{formatDate(exam.created_at)}</td>
                     <td className="pe-4 text-end">
                       <div className="d-flex justify-content-end gap-1">
+                        {exam.can_manage !== false && (
+                          <button
+                            id={`btn-view-exam-${exam.id}`}
+                            className="btn btn-sm btn-light rounded-3 text-primary"
+                            title="Configure Details"
+                            onClick={() => onViewExam(exam)}
+                          >
+                            <i className="bi bi-gear-fill" />
+                          </button>
+                        )}
                         <button
-                          id={`btn-view-exam-${exam.id}`}
-                          className="btn btn-sm btn-light rounded-3 text-primary"
-                          title="Configure Details"
-                          onClick={() => onViewExam(exam)}
+                          id={`btn-camera-${exam.id}`}
+                          className={`btn btn-sm rounded-3 ${exam.camera_required ? 'btn-success' : 'btn-light text-secondary'} text-nowrap`}
+                          title={exam.camera_required ? 'Camera required: click to turn off' : 'Camera off: click to require it'}
+                          aria-pressed={Boolean(exam.camera_required)}
+                          onClick={() => handleToggleCamera(exam)}
+                          disabled={cameraSavingId === exam.id || exam.status === 'closed' || exam.can_manage === false}
                         >
-                          <i className="bi bi-gear-fill" />
+                          <i className={`bi ${exam.camera_required ? 'bi-camera-video-fill' : 'bi-camera-video-off'} me-1`} />
+                          {exam.camera_required ? 'On' : 'Off'}
                         </button>
                         <button
                           id={`btn-questions-${exam.id}`}
                           className="btn btn-sm btn-light rounded-3 text-info"
-                          title="Manage Questions & Paper"
+                          title={exam.can_manage === false ? 'View Questions' : 'Manage Questions & Paper'}
                           onClick={() => onManageQuestions(exam)}
                         >
                           <i className="bi bi-patch-question-fill" />
@@ -231,24 +266,28 @@ const ExamListTable = ({ onCreateNew, onViewExam, onManageQuestions, onViewResul
                             <i className="bi bi-copy" />
                           )}
                         </button>
-                        <button
-                          id={`btn-publish-${exam.id}`}
-                          className={`btn btn-sm rounded-3 ${exam.status === 'published' ? 'btn-warning' : 'btn-success'}`}
-                          title={exam.status === 'published' ? 'Deactivate / Close' : 'Activate / Publish'}
-                          onClick={() => togglePublishExam(exam.id)}
-                          disabled={actionLoading || exam.status === 'closed'}
-                        >
-                          <i className={`bi ${exam.status === 'published' ? 'bi-pause-circle' : 'bi-send-check'}`} />
-                        </button>
-                        <button
-                          id={`btn-delete-exam-${exam.id}`}
-                          className="btn btn-sm btn-outline-danger rounded-3"
-                          title="Delete Exam"
-                          onClick={() => setConfirmDeleteId(exam.id)}
-                          disabled={actionLoading}
-                        >
-                          <i className="bi bi-trash" />
-                        </button>
+                        {exam.can_manage !== false && (
+                          <button
+                            id={`btn-publish-${exam.id}`}
+                            className={`btn btn-sm rounded-3 ${exam.status === 'published' ? 'btn-warning' : 'btn-success'}`}
+                            title={exam.status === 'published' ? 'Deactivate / Close' : 'Activate / Publish'}
+                            onClick={() => togglePublishExam(exam.id)}
+                            disabled={actionLoading || exam.status === 'closed'}
+                          >
+                            <i className={`bi ${exam.status === 'published' ? 'bi-pause-circle' : 'bi-send-check'}`} />
+                          </button>
+                        )}
+                        {exam.can_manage !== false && (
+                          <button
+                            id={`btn-delete-exam-${exam.id}`}
+                            className="btn btn-sm btn-outline-danger rounded-3"
+                            title="Delete Exam"
+                            onClick={() => setConfirmDeleteId(exam.id)}
+                            disabled={actionLoading}
+                          >
+                            <i className="bi bi-trash" />
+                          </button>
+                        )}
                       </div>
 
                       {/* Inline delete confirmation */}

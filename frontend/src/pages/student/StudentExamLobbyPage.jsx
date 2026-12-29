@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import axiosInstance from '../../api/axiosInstance';
 import { useAuth } from '../../context/AuthContext';
+import { formatWindow, getWindowState } from '../../utils/examWindow';
 
 const StudentExamLobbyPage = () => {
   const { examId } = useParams();
@@ -13,6 +14,13 @@ const StudentExamLobbyPage = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [acknowledged, setAcknowledged] = useState(false);
+  const [now, setNow] = useState(Date.now());
+
+  // Open or close the start button as the test window starts or ends
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     const fetchExamDetails = async () => {
@@ -54,7 +62,7 @@ const StudentExamLobbyPage = () => {
   }, [examId]);
 
   const handleStartExam = async () => {
-    if (isCompleted || !acknowledged) return;
+    if (isCompleted || !canOpen || !acknowledged) return;
 
     // Trigger full-screen mode immediately on user click
     try {
@@ -113,6 +121,10 @@ const StudentExamLobbyPage = () => {
     exam?.attempt_status === 'submitted' ||
     exam?.attempt_status === 'auto_submitted'
   );
+  const opensAt = attemptInfo?.scheduled_start || exam?.scheduled_start;
+  const closesAt = attemptInfo?.scheduled_end || exam?.scheduled_end;
+  const windowState = getWindowState(opensAt, closesAt, now);
+  const canOpen = windowState === 'open';
   const effectiveAttemptId = attemptInfo?.attempt_id || exam?.attempt_id || examId;
   const effectiveAttemptStatus = attemptInfo?.status || exam?.attempt_status || 'submitted';
   const submittedAt = attemptInfo?.submitted_at || null;
@@ -130,7 +142,7 @@ const StudentExamLobbyPage = () => {
         {/* Header banner */}
         <div className="card-header bg-dark text-white p-4 p-md-5 border-bottom border-secondary border-opacity-25" style={{ background: 'linear-gradient(135deg, #0b0f19 0%, #1e1b4b 50%, #172554 100%)' }}>
           <div className="d-flex flex-wrap align-items-center gap-2 mb-2">
-            <span className="badge bg-primary bg-opacity-25 text-primary-emphasis border border-primary border-opacity-50 text-uppercase tracking-wider">
+            <span className="badge bg-primary bg-opacity-25 text-white border border-primary border-opacity-50 text-uppercase tracking-wider">
               Assessment Lobby
             </span>
             {isCompleted ? (
@@ -139,7 +151,7 @@ const StudentExamLobbyPage = () => {
               </span>
             ) : (
               <>
-                <span className="badge bg-success bg-opacity-25 text-success border border-success border-opacity-50">
+                <span className="badge bg-success bg-opacity-25 text-white border border-success border-opacity-50">
                   <i className="bi bi-shield-lock-fill me-1"></i> Secure Environment
                 </span>
                 <span className="badge bg-info bg-opacity-25 text-info border border-info border-opacity-50">
@@ -156,6 +168,27 @@ const StudentExamLobbyPage = () => {
 
         {/* Quick parameters grid */}
         <div className="card-body p-4 p-md-5">
+          <div
+            id="test-window"
+            className={`p-3 rounded-3 border mb-3 d-flex flex-wrap align-items-center gap-3 ${
+              windowState === 'ended' ? 'border-danger' : windowState === 'upcoming' ? 'border-warning' : 'border-success'
+            }`}
+          >
+            <i className="bi bi-calendar-event fs-4 text-primary"></i>
+            <div className="flex-grow-1">
+              <div className="text-muted small">Test Window</div>
+              <div className="fw-bold text-dark">{formatWindow(opensAt, closesAt)}</div>
+            </div>
+            <span className={`badge ${windowState === 'ended' ? 'text-bg-danger' : windowState === 'upcoming' ? 'text-bg-warning' : 'text-bg-success'}`}>
+              {windowState === 'ended' ? 'Ended' : windowState === 'upcoming' ? 'Not open yet' : 'Open now'}
+            </span>
+            {exam && (
+              <span id="lobby-camera" className={`badge ${exam.settings?.camera_required ? 'text-bg-primary' : 'text-bg-secondary'}`}>
+                <i className={`bi ${exam.settings?.camera_required ? 'bi-camera-video-fill' : 'bi-camera-video-off'} me-1`}></i>
+                {exam.settings?.camera_required ? 'Camera on' : 'Camera off for this exam'}
+              </span>
+            )}
+          </div>
           <div className="row g-3 mb-4">
             <div className="col-6 col-md-3">
               <div className="p-3 bg-light rounded-3 border text-center h-100">
@@ -214,6 +247,12 @@ const StudentExamLobbyPage = () => {
                 <i className="bi bi-check2-circle text-primary mt-0.5"></i>
                 <div><strong>Auto-Saving:</strong> Your chosen options and coding solutions are automatically saved and synced to the cloud.</div>
               </li>
+              {exam?.settings?.camera_required && (
+                <li className="list-group-item d-flex align-items-start gap-2 py-2.5">
+                  <i className="bi bi-camera-video-fill text-primary mt-0.5"></i>
+                  <div><strong>Camera Required:</strong> You will turn on your camera before the timer starts. If your face is not visible, you get a warning. The 3rd warning submits your exam.</div>
+                </li>
+              )}
               <li className="list-group-item d-flex align-items-start gap-2 py-2.5">
                 <i className="bi bi-shield-exclamation text-warning mt-0.5"></i>
                 <div><strong>Strict Proctoring Policy:</strong> Tab switches, window blurring, and external application focus will trigger immediate warnings and lead to auto-termination.</div>
@@ -235,7 +274,7 @@ const StudentExamLobbyPage = () => {
                 You have already completed and finalized this examination. Re-entry, retaking, or restarting is permanently locked. You can view your performance, evaluated answers, and detailed scorecard below.
               </p>
               <div className="d-flex flex-wrap justify-content-center gap-2 mb-4">
-                <span className="badge bg-success bg-opacity-25 text-success border border-success border-opacity-50 px-3 py-2 rounded-pill small">
+                <span className="badge bg-success bg-opacity-25 text-white border border-success border-opacity-50 px-3 py-2 rounded-pill small">
                   Status: {effectiveAttemptStatus === 'auto_submitted' ? 'Auto-Submitted (Timer / Security)' : 'Submitted & Finalized'}
                 </span>
                 {effectiveAttemptId && (
@@ -258,6 +297,28 @@ const StudentExamLobbyPage = () => {
                   <i className="bi bi-file-earmark-bar-graph-fill"></i>
                   <span>View Result / Scorecard</span>
                 </Link>
+                <Link to="/student" className="btn btn-outline-secondary px-3 py-2 rounded-3">
+                  <i className="bi bi-arrow-left me-1"></i> Return to Dashboard
+                </Link>
+              </div>
+            </div>
+          ) : !canOpen ? (
+            <div
+              id="window-closed"
+              className={`card p-4 rounded-4 mb-4 text-center ${windowState === 'ended' ? 'border-danger' : 'border-warning'}`}
+            >
+              <i className={`bi fs-1 ${windowState === 'ended' ? 'bi-calendar-x text-danger' : 'bi-hourglass-split text-warning'}`}></i>
+              <h4 className="fw-bold mt-2 mb-2">
+                {windowState === 'ended' ? 'The test window has ended' : 'The test window has not opened yet'}
+              </h4>
+              <p className="text-secondary mb-3">
+                {windowState === 'ended'
+                  ? 'This exam can no longer be opened. Contact your examiner if you missed it.'
+                  : 'The start button appears here when the window opens.'}
+                <br />
+                <strong>{formatWindow(opensAt, closesAt)}</strong>
+              </p>
+              <div>
                 <Link to="/student" className="btn btn-outline-secondary px-3 py-2 rounded-3">
                   <i className="bi bi-arrow-left me-1"></i> Return to Dashboard
                 </Link>

@@ -22,7 +22,7 @@ const ACTION_TYPES = [
   { value: 'exam_updated', label: 'Exam Updated' },
   { value: 'exam_publish', label: 'Exam Published' },
   { value: 'exam_published', label: 'Exam Published' },
-  { value: 'exam_archived', label: 'Exam Archived' },
+  { value: 'exam_archived', label: 'Exam Closed' },
   { value: 'question_created', label: 'Question Created' },
   { value: 'question_updated', label: 'Question Updated' },
   { value: 'question_deleted', label: 'Question Deleted' },
@@ -124,7 +124,7 @@ const ExaminerActivityLogsPanel = () => {
               <input
                 type="text"
                 className="form-control border-start-0 bg-light"
-                placeholder="Search candidate name or event description..."
+                placeholder="Search user name or event description..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
@@ -173,7 +173,7 @@ const ExaminerActivityLogsPanel = () => {
               <thead className="table-light">
                 <tr>
                   <th className="ps-4 py-3 fw-semibold text-muted small">TIMESTAMP</th>
-                  <th className="py-3 fw-semibold text-muted small">CANDIDATE</th>
+                  <th className="py-3 fw-semibold text-muted small">USER</th>
                   <th className="py-3 fw-semibold text-muted small">EVENT TYPE</th>
                   <th className="pe-4 py-3 fw-semibold text-muted small">DESCRIPTION</th>
                 </tr>
@@ -194,6 +194,7 @@ const ExaminerActivityLogsPanel = () => {
                     </td>
                     <td className="py-3">
                       <div className="fw-semibold text-dark">{log.candidate_name}</div>
+                      {log.role && <div className="text-muted small text-capitalize">{log.role}</div>}
                     </td>
                     <td>{getActionBadge(log.action_type)}</td>
                     <td className="pe-4 py-3 text-dark small" style={{ maxWidth: 360 }}>

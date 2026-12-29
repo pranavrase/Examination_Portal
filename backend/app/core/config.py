@@ -37,7 +37,7 @@ class Settings(BaseSettings):
         minutes = self.SESSION_IDLE_TIMEOUT_MINUTES or self.ACCESS_TOKEN_EXPIRE_MINUTES
         return int(minutes * 60)
 
-    DATABASE_URL: str = "postgresql://postgres:sanket@localhost:5432/exam_portal_db"
+    DATABASE_URL: str = "postgresql://postgres:postgres@localhost:5432/exam_portal_db"
 
     JUDGE0_BASE_URL: str = "https://ce.judge0.com"
     JUDGE0_API_KEY: Optional[str] = None
@@ -47,7 +47,10 @@ class Settings(BaseSettings):
     JUDGE0_MAX_POLL_ATTEMPTS: int = 25
     EXECUTION_PROVIDER: str = "judge0"
 
-    # Email/SMTP Configuration
+    # Email configuration. With BREVO_API_KEY set, mail goes through Brevo's HTTPS API
+    # (needed on Render's free plan, which blocks SMTP ports); otherwise SMTP is used.
+    # SMTP_FROM_EMAIL and SMTP_FROM_NAME set the sender in both cases.
+    BREVO_API_KEY: Optional[str] = None
     SMTP_HOST: Optional[str] = None
     SMTP_PORT: int = 587
     SMTP_USER: Optional[str] = None
@@ -60,6 +63,21 @@ class Settings(BaseSettings):
     OTP_EXPIRE_MINUTES: int = 10
     OTP_MAX_ATTEMPTS: int = 3
     OTP_RESEND_COOLDOWN_SECONDS: int = 60
+    # After this many OTPs to one email within the block period, refuse more for that period
+    OTP_MAX_REQUESTS: int = 3
+    OTP_BLOCK_MINUTES: int = 60
+
+    # AI question generation (Google Gemini). Create the key at https://aistudio.google.com/apikey
+    GEMINI_API_KEY: Optional[str] = None
+    GEMINI_MODEL: str = "gemini-3.8-flash"
+
+    # Camera monitoring, for exams with the camera switch on
+    CAMERA_MAX_WARNINGS: int = 3
+    CAMERA_PHOTO_MAX_BYTES: int = 100_000
+    CAMERA_PHOTO_RETENTION_DAYS: int = 30
+
+    # Activity logs older than this are deleted automatically
+    ACTIVITY_LOG_RETENTION_DAYS: int = 60
 
     # Default Admin Configuration
     ADMIN_PASSWORD: str = DEFAULT_ADMIN_PASSWORD

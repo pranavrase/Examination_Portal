@@ -82,6 +82,28 @@
   color: var(--text-secondary) !important;
 }
 
+/* Bootstrap's highlighted rows stay pale in dark mode, which hides the light text */
+[data-bs-theme="dark"] .table-primary,
+[data-bs-theme="dark"] .table-warning {
+  --bs-table-color: var(--text-primary);
+  --bs-table-hover-color: var(--text-primary);
+  --bs-table-border-color: var(--border-color);
+}
+
+[data-bs-theme="dark"] .table-primary {
+  --bs-table-bg: #1c2c50;
+  --bs-table-hover-bg: #223560;
+}
+
+[data-bs-theme="dark"] .table-warning {
+  --bs-table-bg: #3a2f14;
+  --bs-table-hover-bg: #463918;
+}
+
+[data-bs-theme="dark"] .table-primary .text-primary {
+  color: #93c5fd !important;
+}
+
 [data-bs-theme="dark"] .table-hover tbody tr:hover {
   background-color: rgba(255, 255, 255, 0.03) !important;
 }
@@ -181,7 +203,6 @@ h1, h2, h3, h4, h5, h6, .brand-title, .modal-title, .navbar-brand {
 
 /* ── AUTHENTICATION LAYOUT & GLASSMORPHISM ───────────────────────────────────── */
 .auth-wrapper {
-  min-height: 100vh;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -343,6 +364,7 @@ h1, h2, h3, h4, h5, h6, .brand-title, .modal-title, .navbar-brand {
 
 .sidebar {
   background-color: var(--dark-slate-800) !important;
+  scrollbar-width: thin;
 }
 
 .sidebar .nav-link {
@@ -400,6 +422,13 @@ h1, h2, h3, h4, h5, h6, .brand-title, .modal-title, .navbar-brand {
   background-color: rgba(248, 250, 252, 0.8);
 }
 
+/* Leave room for the sidebar only where it is permanently visible */
+@media (min-width: 992px) {
+  .app-main-column {
+    margin-left: var(--sidebar-width, 250px);
+  }
+}
+
 /* ── UTILITY HELPERS ────────────────────────────────────────────────────────── */
 .fs-7 {
   font-size: 0.85rem !important;
@@ -441,21 +470,21 @@ h1, h2, h3, h4, h5, h6, .brand-title, .modal-title, .navbar-brand {
 
 /* Custom background color utility tints */
 .bg-indigo {
-  background-color: #6366f1 !important;
+  background-color: rgba(99, 102, 241, var(--bs-bg-opacity, 1)) !important;
 }
 .text-indigo {
   color: #6366f1 !important;
 }
 
 .bg-teal {
-  background-color: #14b8a6 !important;
+  background-color: rgba(20, 184, 166, var(--bs-bg-opacity, 1)) !important;
 }
 .text-teal {
   color: #14b8a6 !important;
 }
 
 .bg-purple {
-  background-color: #a855f7 !important;
+  background-color: rgba(168, 85, 247, var(--bs-bg-opacity, 1)) !important;
 }
 .text-purple {
   color: #a855f7 !important;

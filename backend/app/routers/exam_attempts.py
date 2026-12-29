@@ -94,6 +94,17 @@ def get_my_attempt_endpoint(
     Returns whether attempt exists and if it is already completed/submitted.
     """
     from app.models.attempt import ExamAttempt
+    from app.models.exam import Exam, ExamAssignment
+    from app.services.exam_window import get_window, iso_utc
+
+    exam = db.query(Exam).filter(Exam.id == exam_id).first()
+    assignment = db.query(ExamAssignment).filter(
+        ExamAssignment.exam_id == exam_id,
+        ExamAssignment.student_id == current_user.id,
+    ).first()
+    start, end = get_window(exam, assignment) if exam else (None, None)
+    window = {"scheduled_start": iso_utc(start), "scheduled_end": iso_utc(end)}
+
     attempt = db.query(ExamAttempt).filter(
         ExamAttempt.exam_id == exam_id,
         ExamAttempt.student_id == current_user.id,
@@ -107,9 +118,11 @@ def get_my_attempt_endpoint(
             "is_completed": False,
             "started_at": None,
             "submitted_at": None,
+            **window,
         }
 
     return {
+        **window,
         "has_attempt": True,
         "attempt_id": attempt.id,
         "status": attempt.status,

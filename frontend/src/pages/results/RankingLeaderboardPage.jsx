@@ -295,7 +295,7 @@ const RankingLeaderboardPage = () => {
                                   {isMine ? 'You' : name}
                                 </div>
                                 {isMine && (
-                                  <span className="badge bg-primary bg-opacity-15 text-primary" style={{ fontSize: '0.65rem' }}>
+                                  <span className="badge bg-primary text-white" style={{ fontSize: '0.65rem' }}>
                                     Your position
                                   </span>
                                 )}

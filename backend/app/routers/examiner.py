@@ -1,8 +1,8 @@
 import random
 from datetime import datetime, timezone, timedelta
-from typing import Optional, List, Any, Dict
+from typing import Optional, List, Any, Dict, Literal
 from fastapi import APIRouter, Depends, Query, HTTPException, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import func, desc
 
@@ -16,7 +16,7 @@ from app.models.attempt import ExamAttempt, AttemptAnswer, CodingSubmission
 from app.models.result import Result, Ranking
 from app.models.log import ActivityLog, TabSwitchLog
 from app.models.notification import Notification
-from app.services import activity_log_service
+from app.services import activity_log_service, ai_question_service, camera_service
 from app.schemas.exam import (
     ExamCreate,
     ExamUpdate,
@@ -31,6 +31,7 @@ from app.schemas.question import (
     QuestionResponse,
 )
 from app.services import exam_service, question_service, result_service
+from app.services.exam_window import iso_utc
 
 router = APIRouter(
     prefix="/examiner",
@@ -51,6 +52,23 @@ class PaperGenerationRequest(BaseModel):
     difficulty_easy_pct: int = Field(default=40, ge=0, le=100)
     difficulty_medium_pct: int = Field(default=40, ge=0, le=100)
     difficulty_hard_pct: int = Field(default=20, ge=0, le=100)
+
+
+class AIQuestionRequest(BaseModel):
+    kind: Literal["aptitude", "reasoning", "technical", "coding"]
+    count: int = Field(..., ge=1, le=25)
+    difficulty: Literal["easy", "medium", "hard"] = "medium"
+    topic: Optional[str] = Field(None, max_length=200)
+
+    @model_validator(mode="after")
+    def limit_coding(self):
+        if self.kind == "coding" and self.count > 5:
+            raise ValueError("At most 5 coding questions can be generated at a time")
+        return self
+
+
+class ReviewedPaperRequest(BaseModel):
+    questions: List[QuestionCreate] = Field(..., min_length=1, max_length=100)
 
 
 class NotificationCreateRequest(BaseModel):
@@ -86,11 +104,7 @@ def get_examiner_stats(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_active_user),
 ) -> Dict[str, Any]:
-    exam_query = db.query(Exam)
-    if not _is_admin_user(current_user):
-        exam_query = exam_query.filter(Exam.created_by == current_user.id)
-
-    exams_list = exam_query.order_by(Exam.created_at.desc()).all()
+    exams_list = db.query(Exam).order_by(Exam.created_at.desc()).all()
     total_exams = len(exams_list)
     published_exams = sum(1 for e in exams_list if e.status == "published")
     draft_exams = sum(1 for e in exams_list if e.status == "draft")
@@ -103,16 +117,16 @@ def get_examiner_stats(
     total_questions = q_query.count()
 
     # Total assigned candidates
-    own_exam_ids = [e.id for e in exams_list]
+    exam_ids = [e.id for e in exams_list]
     total_candidates = 0
     total_submissions = 0
     avg_score = 0.0
     pass_percentage = 0.0
 
-    if own_exam_ids:
+    if exam_ids:
         total_candidates = (
             db.query(ExamAssignment)
-            .filter(ExamAssignment.exam_id.in_(own_exam_ids))
+            .filter(ExamAssignment.exam_id.in_(exam_ids))
             .distinct(ExamAssignment.student_id)
             .count()
         )
@@ -125,7 +139,7 @@ def get_examiner_stats(
         total_submissions = (
             db.query(ExamAttempt)
             .filter(
-                ExamAttempt.exam_id.in_(own_exam_ids),
+                ExamAttempt.exam_id.in_(exam_ids),
                 ExamAttempt.status.in_(["submitted", "auto_submitted"]),
             )
             .count()
@@ -134,7 +148,7 @@ def get_examiner_stats(
         results = (
             db.query(Result)
             .join(ExamAttempt, Result.attempt_id == ExamAttempt.id)
-            .filter(ExamAttempt.exam_id.in_(own_exam_ids))
+            .filter(ExamAttempt.exam_id.in_(exam_ids))
             .all()
         )
         if results:
@@ -167,14 +181,17 @@ def get_examiner_stats(
             "created_at": e.created_at.isoformat() if e.created_at else None,
         })
 
-    # Upcoming exam schedule
+    # Upcoming exam schedule: exams whose test window has not ended, the earliest first
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    not_ended = [e for e in exams_list if e.status != "closed" and not (e.scheduled_end and e.scheduled_end <= now)]
+    not_ended.sort(key=lambda e: (e.scheduled_start is None, e.scheduled_start or now))
     upcoming_schedule = []
-    for e in exams_list[:4]:
+    for e in not_ended[:4]:
         upcoming_schedule.append({
             "id": e.id,
             "title": e.title,
-            "date": (e.created_at + timedelta(days=2)).strftime("%b %d, %Y") if e.created_at else "Upcoming",
-            "time": "10:00 AM - 12:00 PM",
+            "scheduled_start": iso_utc(e.scheduled_start),
+            "scheduled_end": iso_utc(e.scheduled_end),
             "duration": f"{e.settings.duration_minutes if e.settings else 'N/A'} mins",
             "status": "Scheduled" if e.status == "published" else "Drafted",
             "category": "Aptitude & Technical",
@@ -182,10 +199,10 @@ def get_examiner_stats(
 
     # Recent candidate activity - from actual exam attempts and submissions
     recent_activity = []
-    if own_exam_ids:
+    if exam_ids:
         recent_attempts = (
             db.query(ExamAttempt)
-            .filter(ExamAttempt.exam_id.in_(own_exam_ids))
+            .filter(ExamAttempt.exam_id.in_(exam_ids))
             .order_by(ExamAttempt.updated_at.desc())
             .limit(5)
             .all()
@@ -257,8 +274,6 @@ def list_my_exams(
     current_user: User = Depends(get_current_active_user),
 ) -> Dict[str, Any]:
     query = db.query(Exam)
-    if not _is_admin_user(current_user):
-        query = query.filter(Exam.created_by == current_user.id)
 
     if status:
         stat_lower = status.lower()
@@ -278,8 +293,10 @@ def list_my_exams(
     offset = (page - 1) * page_size
     exams = query.order_by(Exam.created_at.desc()).offset(offset).limit(page_size).all()
 
+    creators = dict(db.query(User.id, User.full_name).filter(User.id.in_({e.created_by for e in exams})).all())
     items = []
     for e in exams:
+        exam_service._extract_instructions(e)
         q_count = db.query(ExamQuestion).filter(ExamQuestion.exam_id == e.id).count()
         candidates_assigned = db.query(ExamAssignment).filter(ExamAssignment.exam_id == e.id).count()
         submissions_count = db.query(ExamAttempt).filter(ExamAttempt.exam_id == e.id, ExamAttempt.status.in_(["submitted", "auto_submitted"])).count()
@@ -289,16 +306,22 @@ def list_my_exams(
             "id": e.id,
             "title": e.title,
             "description": e.description or "",
+            "instructions": e.instructions,
             "category": "Aptitude, Reasoning & Technical",
             "exam_type": "Mixed Evaluation",
             "status": e.status,
+            "created_by_name": creators.get(e.created_by),
+            "can_manage": exam_service.can_manage_exam(e, current_user),
             "is_published": e.status == "published",
+            "scheduled_start": iso_utc(e.scheduled_start),
+            "scheduled_end": iso_utc(e.scheduled_end),
             "duration_minutes": settings.duration_minutes if settings else None,
             "total_marks": float(settings.total_marks) if settings else None,
             "passing_percentage": float(settings.passing_percentage) if settings else None,
             "negative_marking_ratio": float(settings.negative_marking_ratio) if settings else None,
             "randomize_questions": settings.randomize_questions if settings else False,
             "randomize_options": settings.randomize_options if settings else False,
+            "camera_required": settings.camera_required if settings else False,
             "question_count": q_count,
             "total_questions": q_count,
             "candidates_assigned": candidates_assigned,
@@ -317,6 +340,7 @@ def list_my_exams(
 
 @router.post(
     "/exams",
+    response_model=ExamResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Create examination with full configuration",
 )
@@ -344,7 +368,7 @@ def get_exam_endpoint(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_active_user),
 ):
-    return exam_service.get_managed_exam(
+    return exam_service.get_staff_exam(
         db=db,
         exam_id=exam_id,
         current_user=current_user,
@@ -384,6 +408,7 @@ def delete_exam_endpoint(
     exam = exam_service.get_managed_exam(db=db, exam_id=exam_id, current_user=current_user)
     db.query(ExamAssignment).filter(ExamAssignment.exam_id == exam_id).delete()
     db.query(ExamQuestion).filter(ExamQuestion.exam_id == exam_id).delete()
+    exam_service.log_exam_change(db, "system", exam_id, current_user.id, f"Deleted exam '{exam.title}'")
     db.delete(exam)
     db.commit()
     return {"message": f"Exam {exam_id} deleted successfully", "id": exam_id}
@@ -399,12 +424,14 @@ def duplicate_exam(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_active_user),
 ):
-    original = exam_service.get_managed_exam(db=db, exam_id=exam_id, current_user=current_user)
+    original = exam_service.get_staff_exam(db=db, exam_id=exam_id, current_user=current_user)
     orig_settings = original.settings
 
     cloned_exam = Exam(
         title=f"Copy of {original.title}",
-        description=original.description,
+        description=exam_service._format_description_and_instructions(
+            original.description, original.instructions
+        ),
         created_by=current_user.id,
         status="draft",
     )
@@ -420,6 +447,7 @@ def duplicate_exam(
             negative_marking_ratio=orig_settings.negative_marking_ratio,
             randomize_questions=orig_settings.randomize_questions,
             randomize_options=orig_settings.randomize_options,
+            camera_required=orig_settings.camera_required,
         )
         db.add(cloned_settings)
 
@@ -432,6 +460,9 @@ def duplicate_exam(
             marks_override=oq.marks_override,
         ))
 
+    exam_service.log_exam_change(
+        db, "exam_created", cloned_exam.id, current_user.id, f"Created exam '{cloned_exam.title}'"
+    )
     db.commit()
     db.refresh(cloned_exam)
     return cloned_exam
@@ -462,14 +493,33 @@ def toggle_publish_endpoint(
         exam.status = "closed"
     else:
         exam.status = "draft"
+    action, what = {
+        "published": ("exam_published", "Published"),
+        "closed": ("exam_archived", "Closed"),
+        "draft": ("exam_updated", "Moved back to draft:"),
+    }[exam.status]
+    exam_service.log_exam_change(db, action, exam.id, current_user.id, f"{what} exam '{exam.title}'")
     db.commit()
     db.refresh(exam)
-    return exam
+    return exam_service._extract_instructions(exam)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
 # 3. Automated Question Selection & Exam Paper Creation
 # ─────────────────────────────────────────────────────────────────────────────
+
+def _log_question_change(db: Session, exam: Exam, user: User, what: str) -> None:
+    exam_service.log_exam_change(db, "exam_updated", exam.id, user.id, f"{what} exam '{exam.title}'")
+
+
+def _replace_exam_questions(db: Session, exam_id: int, question_ids: List[int], current_user: User) -> None:
+    db.query(ExamQuestion).filter(ExamQuestion.exam_id == exam_id).delete()
+    for order, question_id in enumerate(question_ids, start=1):
+        db.add(ExamQuestion(exam_id=exam_id, question_id=question_id, question_order=order))
+    exam = db.query(Exam).filter(Exam.id == exam_id).one()
+    _log_question_change(db, exam, current_user, f"Set {len(question_ids)} question{'' if len(question_ids) == 1 else 's'} for")
+    db.commit()
+
 
 @router.post(
     "/exams/{exam_id}/generate-paper",
@@ -485,49 +535,70 @@ def generate_exam_paper(
     exam_service.get_managed_exam(db=db, exam_id=exam_id, current_user=current_user)
 
     all_questions = db.query(Question).options(joinedload(Question.category)).all()
-    
-    aptitude_pool = [q for q in all_questions if q.question_type == "mcq" and "aptitude" in (q.category.name if q.category else "")]
-    reasoning_pool = [q for q in all_questions if q.question_type == "mcq" and "reasoning" in (q.category.name if q.category else "")]
-    technical_pool = [q for q in all_questions if q.question_type == "mcq" and "technical" in (q.category.name if q.category else "")]
-    coding_pool = [q for q in all_questions if q.question_type == "coding"]
 
-    generic_mcq = [q for q in all_questions if q.question_type == "mcq"]
+    def mcq_pool(name):
+        return [
+            q for q in all_questions
+            if q.question_type == "mcq" and q.category and name in q.category.name.lower()
+        ]
 
-    selected_ids = []
-    
-    def pick_random(pool, count):
-        if not pool:
-            return random.sample(generic_mcq, min(count, len(generic_mcq)))
-        return random.sample(pool, min(count, len(pool)))
+    wanted = {
+        "aptitude": (mcq_pool("aptitude"), dist.aptitude_count),
+        "reasoning": (mcq_pool("reasoning"), dist.reasoning_count),
+        "technical": (mcq_pool("technical"), dist.technical_count),
+        "coding": ([q for q in all_questions if q.question_type == "coding"], dist.coding_count),
+    }
 
-    selected_ids.extend([q.id for q in pick_random(aptitude_pool, dist.aptitude_count)])
-    selected_ids.extend([q.id for q in pick_random(reasoning_pool, dist.reasoning_count)])
-    selected_ids.extend([q.id for q in pick_random(technical_pool, dist.technical_count)])
-    selected_ids.extend([q.id for q in pick_random(coding_pool, dist.coding_count)])
+    # A type with too few stored questions stays short; it is never filled with another type
+    selected_ids, breakdown, shortages = [], {}, []
+    for name, (pool, count) in wanted.items():
+        picked = random.sample(pool, min(count, len(pool)))
+        selected_ids.extend(q.id for q in picked)
+        breakdown[name] = len(picked)
+        if len(picked) < count:
+            shortages.append({"type": name, "requested": count, "available": len(picked)})
 
     unique_ids = list(dict.fromkeys(selected_ids))
-
-    db.query(ExamQuestion).filter(ExamQuestion.exam_id == exam_id).delete()
-    for idx, qid in enumerate(unique_ids, start=1):
-        db.add(ExamQuestion(
-            exam_id=exam_id,
-            question_id=qid,
-            question_order=idx,
-        ))
-
-    db.commit()
+    _replace_exam_questions(db, exam_id, unique_ids, current_user)
 
     return {
         "message": f"Successfully assembled exam paper with {len(unique_ids)} questions",
         "exam_id": exam_id,
         "total_selected": len(unique_ids),
-        "breakdown": {
-            "aptitude": dist.aptitude_count,
-            "reasoning": dist.reasoning_count,
-            "technical": dist.technical_count,
-            "coding": dist.coding_count,
-        }
+        "breakdown": breakdown,
+        "shortages": shortages,
     }
+
+
+@router.post(
+    "/ai-questions",
+    status_code=status.HTTP_200_OK,
+    summary="Draft questions with AI, for the examiner to review",
+)
+def generate_ai_questions(request: AIQuestionRequest):
+    return {"questions": ai_question_service.generate_drafts(
+        kind=request.kind, count=request.count, difficulty=request.difficulty, topic=request.topic,
+    )}
+
+
+@router.post(
+    "/exams/{exam_id}/reviewed-paper",
+    status_code=status.HTTP_201_CREATED,
+    summary="Save reviewed questions to the bank and use them as the exam paper",
+)
+def save_reviewed_paper(
+    exam_id: int,
+    paper: ReviewedPaperRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    exam_service.get_managed_exam(db=db, exam_id=exam_id, current_user=current_user)
+    question_ids = [
+        question_service.create_question(db=db, q_in=q, creator_id=current_user.id).id
+        for q in paper.questions
+    ]
+    _replace_exam_questions(db, exam_id, question_ids, current_user)
+    return {"exam_id": exam_id, "total_selected": len(question_ids)}
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -544,7 +615,7 @@ def get_exam_questions_endpoint(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_active_user),
 ):
-    exam_service.get_managed_exam(db=db, exam_id=exam_id, current_user=current_user)
+    exam_service.get_staff_exam(db=db, exam_id=exam_id, current_user=current_user)
     mappings = (
         db.query(ExamQuestion)
         .options(
@@ -612,13 +683,14 @@ def add_question_to_exam_endpoint(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_active_user),
 ):
-    exam_service.get_managed_exam(db=db, exam_id=exam_id, current_user=current_user)
+    exam = exam_service.get_managed_exam(db=db, exam_id=exam_id, current_user=current_user)
     question = question_service.create_question(db=db, q_in=q_in, creator_id=current_user.id)
     
     max_order = db.query(func.max(ExamQuestion.question_order)).filter(ExamQuestion.exam_id == exam_id).scalar()
     next_order = (max_order or 0) + 1
 
     db.add(ExamQuestion(exam_id=exam_id, question_id=question.id, question_order=next_order))
+    _log_question_change(db, exam, current_user, "Added a question to")
     db.commit()
     return question
 
@@ -634,8 +706,9 @@ def remove_question_from_exam(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_active_user),
 ):
-    exam_service.get_managed_exam(db=db, exam_id=exam_id, current_user=current_user)
+    exam = exam_service.get_managed_exam(db=db, exam_id=exam_id, current_user=current_user)
     db.query(ExamQuestion).filter(ExamQuestion.exam_id == exam_id, ExamQuestion.question_id == question_id).delete()
+    _log_question_change(db, exam, current_user, "Removed a question from")
     db.commit()
     return {"message": "Question unmapped from exam successfully"}
 
@@ -658,7 +731,7 @@ def list_candidates(
 ):
     # Every student is listed so they can be assigned, but assignments and
     # attempts are limited to exams the caller may see.
-    visible_exam_ids = _examiner_exam_ids(db, current_user)
+    visible_exam_ids = [row[0] for row in db.query(Exam.id).all()]
     try:
         # Query all users and filter by role property (more reliable than join)
         all_users = db.query(User).all()
@@ -728,6 +801,7 @@ def list_candidates(
                     {
                         "exam_id": a.exam_id,
                         "title": a.exam.title if a.exam else "Assessment",
+                        "can_manage": bool(a.exam) and exam_service.can_manage_exam(a.exam, current_user),
                         "assigned_at": a.assigned_at.isoformat() if a.assigned_at else None,
                     }
                     for a in assignments
@@ -790,14 +864,6 @@ def _is_admin_user(current_user: User) -> bool:
     return "admin" in roles
 
 
-def _examiner_exam_ids(db: Session, current_user: User) -> List[int]:
-    """IDs of the exams the caller may see: all for admins, own exams for examiners."""
-    q = db.query(Exam.id)
-    if not _is_admin_user(current_user):
-        q = q.filter(Exam.created_by == current_user.id)
-    return [row[0] for row in q.all()]
-
-
 def _as_naive(dt):
     if dt is None:
         return None
@@ -820,9 +886,9 @@ def get_live_monitoring(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_active_user),
 ):
-    own_exam_ids = _examiner_exam_ids(db, current_user)
+    exam_ids = [row[0] for row in db.query(Exam.id).all()]
 
-    if not own_exam_ids:
+    if not exam_ids:
         payload = {
             "active_candidates_count": 0,
             "completed_count": 0,
@@ -834,7 +900,7 @@ def get_live_monitoring(
     attempt_q = (
         db.query(ExamAttempt)
         .options(joinedload(ExamAttempt.student), joinedload(ExamAttempt.exam).joinedload(Exam.settings))
-        .filter(ExamAttempt.exam_id.in_(own_exam_ids))
+        .filter(ExamAttempt.exam_id.in_(exam_ids))
         .filter(ExamAttempt.status.in_(["in_progress", "submitted", "auto_submitted"]))
     )
     if exam_id:
@@ -843,6 +909,7 @@ def get_live_monitoring(
     attempts = attempt_q.order_by(ExamAttempt.updated_at.desc()).limit(200).all()
     now = datetime.now(timezone.utc).replace(tzinfo=None)
     sessions = []
+    cameras = camera_service.monitoring_summary(db, attempts)
 
     for att in attempts:
         exam = att.exam
@@ -904,13 +971,17 @@ def get_live_monitoring(
             "total_questions": total_questions,
             "tab_switches": int(tab_switches),
             "activity_status": activity_status,
+            "camera": cameras.get(att.id),
             "ip_address": None,
             "started_at": att.started_at.isoformat() if att.started_at else None,
         })
 
     active_candidates_count = sum(1 for s in sessions if s["status"] == "In Progress")
     completed_count = sum(1 for s in sessions if s["status"] == "Completed")
-    flagged_count = sum(1 for s in sessions if s["tab_switches"] > 0)
+    flagged_count = sum(
+        1 for s in sessions
+        if s["tab_switches"] > 0 or (s["camera"] and s["camera"]["alert_count"] > 0)
+    )
 
 
     return {
@@ -919,6 +990,22 @@ def get_live_monitoring(
         "flagged_count": flagged_count,
         "sessions": sessions,
     }
+
+
+@router.get(
+    "/monitoring/{attempt_id}/camera-alerts",
+    status_code=status.HTTP_200_OK,
+    summary="Camera warnings and alerts of one attempt, with photos",
+)
+def get_camera_alerts(
+    attempt_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    attempt = db.query(ExamAttempt).filter(ExamAttempt.id == attempt_id).first()
+    if not attempt:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Exam attempt not found")
+    return camera_service.list_alerts(db, attempt_id)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -949,15 +1036,11 @@ def get_examiner_activity_logs(
     # Transform the data to match the expected frontend format
     transformed_logs = []
     for log in result["items"]:
-        # Get candidate name from user relationship
-        candidate_name = None
-        if log.user:
-            candidate_name = log.user.full_name or log.user.email
-        
         transformed_logs.append({
             "id": log.id,
-            "timestamp": log.occurred_at.isoformat() if log.occurred_at else log.created_at.isoformat(),
-            "candidate_name": candidate_name or "Unknown",
+            "timestamp": (log.occurred_at or log.created_at).isoformat() + "Z",
+            "candidate_name": log.user_name or ("Unknown" if log.entity_type == "user" else "System"),
+            "role": log.user_role,
             "action_type": log.action_type,
             "description": log.description or "",
             "metadata": log.metadata_json,
@@ -1030,9 +1113,6 @@ def get_all_results(
     if "student" in user_roles and not ("admin" in user_roles or "examiner" in user_roles):
         # Students can only see their own results
         query = query.filter(User.id == current_user.id)
-    elif "admin" not in user_roles:
-        # Examiners only see results for exams they created
-        query = query.filter(Exam.created_by == current_user.id)
     
     # Apply status filter
     if status_filter == "passed":
@@ -1130,12 +1210,6 @@ def get_performance_analysis(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_active_user),
 ):
-    # Apply role-based filtering
-    user_roles = {r.name.lower() for r in current_user.roles}
-    if current_user.role:
-        user_roles.add(current_user.role.lower())
-    is_admin = "admin" in user_roles
-
     # Build base query for results and attempts
     results_query = (
         db.query(Result, ExamAttempt, Exam)
@@ -1147,8 +1221,6 @@ def get_performance_analysis(
     # Filter by exam_id if provided
     if exam_id:
         results_query = results_query.filter(Exam.id == exam_id)
-    if not is_admin:
-        results_query = results_query.filter(Exam.created_by == current_user.id)
 
     results = results_query.all()
 
@@ -1388,9 +1460,6 @@ def get_rankings(
     if exam_id:
         query = query.filter(Exam.id == exam_id)
     
-    if "admin" not in user_roles:
-        query = query.filter(Exam.created_by == current_user.id)
-
     rankings_data = query.all()
     
     # Transform data to match frontend expectations
@@ -1477,7 +1546,7 @@ def get_notifications(
             "title": n.title,
             "message": n.message,
             "type": raw_type,
-            "sent_at": n.created_at.strftime("%b %d, %Y %H:%M") if n.created_at else "Recently",
+            "sent_at": n.created_at.isoformat() + "Z" if n.created_at else None,
             "recipients_count": 1,
         }
         seen_broadcasts[key] = len(formatted_notifications)

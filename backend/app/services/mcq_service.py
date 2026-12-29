@@ -9,6 +9,7 @@ from app.models.exam import Exam, ExamSettings, ExamAssignment
 from app.models.question import Question, McqOption, ExamQuestion
 from app.models.attempt import ExamAttempt, AttemptAnswer
 from app.models.user import User
+from app.services.exam_window import ensure_window_open, get_window
 
 
 def utc_now():
@@ -47,6 +48,23 @@ def validate_attempt_owner(attempt: ExamAttempt, current_user: User) -> None:
         )
 
 
+def validate_attempt_viewer(attempt: ExamAttempt, current_user: User) -> None:
+    """Any examiner may read an attempt; changing one stays with validate_attempt_owner."""
+    if not _is_examiner(current_user):
+        validate_attempt_owner(attempt, current_user)
+
+
+def remaining_exam_seconds(attempt: ExamAttempt, exam: Exam, assignment: Optional[ExamAssignment]) -> int:
+    """Seconds left: the exam's duration, cut short when the test window ends first."""
+    now = utc_now()
+    elapsed = (now - attempt.started_at).total_seconds() if attempt.started_at else 0
+    seconds = exam.settings.duration_minutes * 60 - elapsed
+    end = get_window(exam, assignment)[1]
+    if end:
+        seconds = min(seconds, (end - now).total_seconds())
+    return max(0, int(seconds))
+
+
 def get_or_create_attempt(db: Session, exam_id: int, current_user: User) -> ExamAttempt:
     """
     Get existing active attempt or create a new one for an assigned student.
@@ -65,6 +83,7 @@ def get_or_create_attempt(db: Session, exam_id: int, current_user: User) -> Exam
         )
 
     # Check assignment for students
+    assignment = None
     if not (_is_admin(current_user) or (exam.created_by == current_user.id)):
         assignment = db.query(ExamAssignment).filter(
             ExamAssignment.exam_id == exam_id,
@@ -95,8 +114,7 @@ def get_or_create_attempt(db: Session, exam_id: int, current_user: User) -> Exam
             )
         # Check if attempt time has expired
         if attempt.started_at and exam.settings and exam.settings.duration_minutes and not is_privileged:
-            elapsed = (utc_now() - attempt.started_at).total_seconds()
-            if elapsed >= exam.settings.duration_minutes * 60:
+            if remaining_exam_seconds(attempt, exam, assignment) <= 0:
                 attempt.status = "auto_submitted"
                 attempt.submitted_at = utc_now()
                 attempt.remaining_seconds_snapshot = 0
@@ -116,6 +134,9 @@ def get_or_create_attempt(db: Session, exam_id: int, current_user: User) -> Exam
                     },
                 )
         return attempt
+
+    if not (_is_admin(current_user) or exam.created_by == current_user.id):
+        ensure_window_open(exam, assignment, utc_now())
 
     try:
         attempt = ExamAttempt(
@@ -234,12 +255,17 @@ def generate_randomized_question_set(
             detail="Exam configuration is incomplete: duration_minutes is not set in exam settings",
         )
     duration = exam.settings.duration_minutes
+    assignment = db.query(ExamAssignment).filter(
+        ExamAssignment.exam_id == exam_id,
+        ExamAssignment.student_id == attempt.student_id,
+    ).first()
 
     return {
         "exam_id": exam_id,
         "attempt_id": attempt.id,
         "status": attempt.status,
         "duration_minutes": duration,
+        "remaining_seconds": remaining_exam_seconds(attempt, exam, assignment),
         "total_mcq_questions": len(output_questions),
         "questions": output_questions,
     }
@@ -373,7 +399,7 @@ def get_attempt_answers(
             detail=f"Exam attempt with ID {attempt_id} not found",
         )
 
-    validate_attempt_owner(attempt, current_user)
+    validate_attempt_viewer(attempt, current_user)
 
     answers = db.query(AttemptAnswer).filter(AttemptAnswer.attempt_id == attempt_id).all()
     items = [

@@ -6,7 +6,7 @@ import {
   deactivateUser as apiDeactivateUser,
   getActivityLogs,
   createExaminer as apiCreateExaminer,
-  deleteExaminer as apiDeleteExaminer,
+  deleteUser as apiDeleteUser,
 } from '../api/adminApi';
 
 const AdminContext = createContext(null);
@@ -154,17 +154,17 @@ export const AdminProvider = ({ children }) => {
     }
   }, [fetchUsersList, fetchStats]);
 
-  const deleteExaminerAccount = useCallback(async (userId) => {
+  const deleteUserAccount = useCallback(async (userId) => {
     setActionLoading(true);
     setActionError(null);
     try {
-      const res = await apiDeleteExaminer(userId);
-      setSuccessMessage('Examiner account successfully deleted');
+      const res = await apiDeleteUser(userId);
+      setSuccessMessage('Account deleted');
       await fetchUsersList();
       await fetchStats();
       return res;
     } catch (err) {
-      setActionError(err?.response?.data?.detail || err?.message || 'Failed to delete examiner account');
+      setActionError(err?.response?.data?.detail || err?.message || 'Failed to delete the account');
       throw err;
     } finally {
       setActionLoading(false);
@@ -198,7 +198,7 @@ export const AdminProvider = ({ children }) => {
     updateRole,
     deactivateUser: deactivateUserAccount,
     createExaminer: createExaminerAccount,
-    deleteExaminer: deleteExaminerAccount,
+    deleteUser: deleteUserAccount,
     clearMessages,
   }), [
     stats,
@@ -222,7 +222,7 @@ export const AdminProvider = ({ children }) => {
     updateRole,
     deactivateUserAccount,
     createExaminerAccount,
-    deleteExaminerAccount,
+    deleteUserAccount,
     clearMessages,
   ]);
 

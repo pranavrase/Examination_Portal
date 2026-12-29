@@ -8,6 +8,10 @@ import RunButton from '../../components/coding/RunButton';
 import SubmitButton from '../../components/coding/SubmitButton';
 import TestCaseResultPanel from '../../components/coding/TestCaseResultPanel';
 import { useProctoringSecurity } from '../../hooks/useProctoringSecurity';
+import { getApiError } from '../../utils/apiError';
+import { formatWindow, getWindowState } from '../../utils/examWindow';
+import CameraCheck from '../../components/exam/CameraCheck';
+import CameraPreview from '../../components/exam/CameraPreview';
 
 const LiveExamSessionPage = () => {
   const { examId } = useParams();
@@ -24,6 +28,12 @@ const LiveExamSessionPage = () => {
   const [alreadySubmitted, setAlreadySubmitted] = useState(null); // { attemptId, status }
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+
+  // ── Camera Monitoring State (exams with the camera switch on) ───────────────
+  const [needsCameraCheck, setNeedsCameraCheck] = useState(false);
+  const [isResuming, setIsResuming] = useState(false); // the timer is already running
+  const [cameraStream, setCameraStream] = useState(null);
+  const [cameraEnded, setCameraEnded] = useState(null); // { warnings } once the limit is reached
 
   // ── MCQ & Coding Answers State ──────────────────────────────────────────────
   const [mcqAnswers, setMcqAnswers] = useState({}); // { [qId]: selectedOptionId }
@@ -84,6 +94,25 @@ const LiveExamSessionPage = () => {
           return;
         }
 
+        // Don't ask for the camera when the exam can't be opened anyway
+        const { scheduled_start: opensAt, scheduled_end: closesAt } = existingAttempt || {};
+        const windowState = getWindowState(opensAt, closesAt);
+        if (windowState !== 'open' && existingAttempt?.status !== 'in_progress') {
+          setError(
+            `${windowState === 'ended' ? 'The test window has ended' : 'The test window has not opened yet'}. ` +
+              `Test window: ${formatWindow(opensAt, closesAt)}.`
+          );
+          setLoading(false);
+          return;
+        }
+
+        // The attempt and its timer start in step 3, so the camera check comes first
+        if (examData.settings?.camera_required && !cameraStream) {
+          setIsResuming(existingAttempt?.status === 'in_progress');
+          setNeedsCameraCheck(true);
+          return;
+        }
+
         // 3. Fetch MCQ Questions from MCQ engine endpoint (this creates/resumes the student attempt)
         let mcqQuestions = [];
         let finalDurationSecs = null;
@@ -99,7 +128,10 @@ const LiveExamSessionPage = () => {
           }
 
           // Use duration from MCQ endpoint (authoritative source for exam attempts)
-          if (mcqData.duration_minutes) {
+          if (mcqData.remaining_seconds > 0) {
+            // Time really left, so a refresh doesn't restart the clock
+            finalDurationSecs = mcqData.remaining_seconds;
+          } else if (mcqData.duration_minutes) {
             finalDurationSecs = mcqData.duration_minutes * 60;
           } else {
             const durationMins = examData.settings?.duration_minutes || examData.duration_minutes || examData.duration;
@@ -152,6 +184,13 @@ const LiveExamSessionPage = () => {
               attemptId: conflictAttemptId,
               status: conflictStatus,
             });
+            setLoading(false);
+            return;
+          }
+
+          // The server refused: not assigned, not published, or outside the test window
+          if (errStatus === 400 || errStatus === 403) {
+            setError(getApiError(mcqErr, 'This exam cannot be opened.'));
             setLoading(false);
             return;
           }
@@ -262,7 +301,13 @@ const LiveExamSessionPage = () => {
     if (examId) {
       initSession();
     }
-  }, [examId]);
+  }, [examId, cameraStream]);
+
+  // Turn the camera off when the student leaves the exam
+  useEffect(
+    () => () => cameraStream?.getTracks().forEach((track) => track.stop()),
+    [cameraStream]
+  );
 
   // ── Track Visited Questions ─────────────────────────────────────────────────
   useEffect(() => {
@@ -388,8 +433,23 @@ const LiveExamSessionPage = () => {
     attemptId: attemptId || examId,
     maxViolations: 3,
     onTerminate: handleSecurityTermination,
-    enabled: !loading && !isSubmittingFinal,
+    enabled: !loading && !isSubmittingFinal && !needsCameraCheck && !cameraEnded && !error,
   });
+
+  const handleCameraReady = (stream) => {
+    enterFullscreen();
+    setLoading(true);
+    setNeedsCameraCheck(false);
+    setCameraStream(stream);
+  };
+
+  // The server has already submitted the exam at this point
+  const handleCameraEnded = useCallback((data) => {
+    if (terminationFiredRef.current) return;
+    terminationFiredRef.current = true;
+    cameraStream?.getTracks().forEach((track) => track.stop());
+    setCameraEnded({ warnings: data.warnings, limitReached: data.warnings >= data.max_warnings });
+  }, [cameraStream]);
 
   // Anti-cheating: Prevent right-click context menu and inspect shortcuts
   useEffect(() => {
@@ -609,6 +669,39 @@ const LiveExamSessionPage = () => {
         <div className="spinner-border text-primary mb-3" role="status" style={{ width: '3rem', height: '3rem' }}></div>
         <h5 className="fw-bold">Launching Examination Session...</h5>
         <p className="text-secondary small">Synchronizing questions and proctoring safeguards</p>
+      </div>
+    );
+  }
+
+  if (needsCameraCheck) {
+    return (
+      <CameraCheck
+        examTitle={exam?.title || 'Examination'}
+        isResuming={isResuming}
+        onReady={handleCameraReady}
+        onCancel={() => navigate('/student')}
+      />
+    );
+  }
+
+  if (cameraEnded) {
+    return (
+      <div className="vh-100 bg-dark text-white d-flex align-items-center justify-content-center p-4" id="camera-ended">
+        <div className="card bg-black border-danger border-opacity-50 text-white p-4 p-md-5 rounded-4 text-center" style={{ maxWidth: 540 }}>
+          <i className="bi bi-camera-video-off-fill text-danger display-4 mb-3" />
+          <h3 className="fw-bold mb-2">Your exam has ended</h3>
+          <p className="text-secondary mb-4">
+            {cameraEnded.limitReached
+              ? `Your face was not visible to the camera and you reached ${cameraEnded.warnings} warnings, so your exam was submitted automatically. The answers you saved will be marked.`
+              : 'Your exam was submitted. The answers you saved will be marked.'}
+          </p>
+          <button
+            className="btn btn-primary rounded-3 px-4"
+            onClick={() => navigate(`/results/${attemptId}`, { replace: true })}
+          >
+            View Result
+          </button>
+        </div>
       </div>
     );
   }
@@ -1116,6 +1209,9 @@ const LiveExamSessionPage = () => {
             })}
           </div>
 
+          {/* Room for the camera preview, so it never covers question buttons */}
+          {cameraStream && <div className="flex-shrink-0" style={{ height: 165 }} />}
+
           {/* Finish Button in Palette */}
           <div className="mt-auto pt-3 border-top border-secondary border-opacity-25">
             <button
@@ -1140,7 +1236,7 @@ const LiveExamSessionPage = () => {
                 <button type="button" className="btn-close btn-close-white" onClick={() => setShowSubmitModal(false)}></button>
               </div>
               <div className="modal-body p-4">
-                <p className="text-secondary small mb-3">
+                <p className="text-white-50 small mb-3">
                   Please review your question completion status before submitting. Once submitted, you will not be able to modify any responses.
                 </p>
 
@@ -1148,25 +1244,25 @@ const LiveExamSessionPage = () => {
                   <div className="col-3">
                     <div className="p-2.5 bg-success bg-opacity-10 border border-success border-opacity-25 rounded-3">
                       <div className="fs-4 fw-bold text-success">{stats.answered}</div>
-                      <div className="text-secondary small" style={{ fontSize: '0.75rem' }}>Answered</div>
+                      <div className="text-white-50 small" style={{ fontSize: '0.75rem' }}>Answered</div>
                     </div>
                   </div>
                   <div className="col-3">
                     <div className="p-2.5 bg-warning bg-opacity-10 border border-warning border-opacity-25 rounded-3">
                       <div className="fs-4 fw-bold text-warning">{stats.visited}</div>
-                      <div className="text-secondary small" style={{ fontSize: '0.75rem' }}>Visited</div>
+                      <div className="text-white-50 small" style={{ fontSize: '0.75rem' }}>Visited</div>
                     </div>
                   </div>
                   <div className="col-3">
                     <div className="p-2.5 bg-secondary bg-opacity-10 border border-secondary border-opacity-25 rounded-3">
-                      <div className="fs-4 fw-bold text-secondary">{stats.unanswered}</div>
-                      <div className="text-secondary small" style={{ fontSize: '0.75rem' }}>Unanswered</div>
+                      <div className="fs-4 fw-bold text-white">{stats.unanswered}</div>
+                      <div className="text-white-50 small" style={{ fontSize: '0.75rem' }}>Unanswered</div>
                     </div>
                   </div>
                   <div className="col-3">
-                    <div className="p-2.5 bg-indigo bg-opacity-10 border border-indigo border-opacity-25 rounded-3">
-                      <div className="fs-4 fw-bold" style={{ color: '#8B5CF6', zIndex: 1, position: 'relative' }}>{stats.review}</div>
-                      <div className="text-secondary small" style={{ fontSize: '0.75rem' }}>Review</div>
+                    <div className="p-2.5 bg-indigo bg-opacity-10 border border-primary border-opacity-50 rounded-3">
+                      <div className="fs-4 fw-bold" style={{ color: '#a78bfa' }}>{stats.review}</div>
+                      <div className="text-white-50 small" style={{ fontSize: '0.75rem' }}>Review</div>
                     </div>
                   </div>
                 </div>
@@ -1179,7 +1275,7 @@ const LiveExamSessionPage = () => {
                 )}
               </div>
               <div className="modal-footer border-top border-secondary border-opacity-25">
-                <button type="button" className="btn btn-outline-secondary btn-sm" onClick={() => setShowSubmitModal(false)}>
+                <button type="button" className="btn btn-outline-light btn-sm" onClick={() => setShowSubmitModal(false)}>
                   Continue Exam
                 </button>
                 <button
@@ -1195,6 +1291,15 @@ const LiveExamSessionPage = () => {
             </div>
           </div>
         </div>
+      )}
+
+      {cameraStream && (
+        <CameraPreview
+          stream={cameraStream}
+          attemptId={attemptId}
+          enabled={!isSubmittingFinal}
+          onEnded={handleCameraEnded}
+        />
       )}
 
       {/* ── PROCTORING TAB-SWITCH & FULLSCREEN SECURITY MODAL ────────────────── */}

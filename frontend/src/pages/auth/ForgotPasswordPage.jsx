@@ -8,6 +8,7 @@ import { EMAIL_REGEX } from '../../utils/validators';
 const ForgotPasswordPage = () => {
   const [step, setStep] = useState('email'); // 'email', 'otp', 'reset'
   const [email, setEmail] = useState('');
+  const [verifiedOtp, setVerifiedOtp] = useState('');
   const [apiError, setApiError] = useState(null);
   const [successMessage, setSuccessMessage] = useState(null);
   const [otpCountdown, setOtpCountdown] = useState(0);
@@ -64,7 +65,7 @@ const ForgotPasswordPage = () => {
       const response = await requestOTP({ email: data.email.trim() });
       setEmail(data.email.trim());
       setSuccessMessage(
-        response?.message || 'If an account exists, an OTP has been sent to your email.'
+        response?.message || 'An OTP has been sent to your email.'
       );
       setStep('otp');
       setOtpCountdown(60);
@@ -79,6 +80,7 @@ const ForgotPasswordPage = () => {
     setSuccessMessage(null);
     try {
       const response = await verifyOTP({ email, otp: data.otp });
+      setVerifiedOtp(data.otp);
       setSuccessMessage(response?.message || 'OTP verified successfully');
       setStep('reset');
     } catch (err) {
@@ -105,7 +107,7 @@ const ForgotPasswordPage = () => {
     try {
       const response = await resetPasswordWithOTP({
         email,
-        otp: data.otp,
+        otp: verifiedOtp,
         new_password: data.newPassword,
         confirm_password: data.confirmPassword,
       });
@@ -121,7 +123,7 @@ const ForgotPasswordPage = () => {
   };
 
   const renderEmailStep = () => (
-    <form onSubmit={handleSubmitEmail(onEmailSubmit)} noValidate>
+    <form key="email" onSubmit={handleSubmitEmail(onEmailSubmit)} noValidate>
       <div className="mb-4">
         <label className="form-label" htmlFor="email">
           Email Address
@@ -176,7 +178,7 @@ const ForgotPasswordPage = () => {
   );
 
   const renderOTPStep = () => (
-    <form onSubmit={handleSubmitOTP(onOTPSubmit)} noValidate>
+    <form key="otp" onSubmit={handleSubmitOTP(onOTPSubmit)} noValidate>
       <div className="mb-3">
         <label className="form-label" htmlFor="otp">
           Enter 6-Digit OTP
@@ -260,37 +262,7 @@ const ForgotPasswordPage = () => {
   );
 
   const renderResetStep = () => (
-    <form onSubmit={handleSubmitReset(onResetSubmit)} noValidate>
-      <div className="mb-3">
-        <label className="form-label" htmlFor="resetOtp">
-          Verify OTP
-        </label>
-        <div className="input-group">
-          <span className="input-group-text">
-            <i className="bi bi-shield-lock"></i>
-          </span>
-          <input
-            id="resetOtp"
-            type="text"
-            inputMode="numeric"
-            maxLength="6"
-            className={`form-control ${resetErrors.otp ? 'is-invalid' : ''}`}
-            placeholder="Enter the OTP from your email"
-            autoComplete="one-time-code"
-            {...registerReset('otp', {
-              required: 'OTP is required',
-              pattern: {
-                value: /^\d{6}$/,
-                message: 'Please enter a valid 6-digit OTP',
-              },
-            })}
-          />
-          {resetErrors.otp && (
-            <div className="invalid-feedback">{resetErrors.otp.message}</div>
-          )}
-        </div>
-      </div>
-
+    <form key="reset" onSubmit={handleSubmitReset(onResetSubmit)} noValidate>
       <div className="mb-3">
         <label className="form-label" htmlFor="newPassword">
           New Password

@@ -6,7 +6,7 @@ Comprehensive test suite verifying:
   2. Student cannot access another student's report on /reports/students/{other_id} (403).
   3. Student can access their own student report on /reports/students/{own_id} (200).
   4. Examiner can retrieve report for their own exam on /reports/exams/{id} (200).
-  5. Examiner cannot retrieve report for another examiner's exam (403).
+  5. Examiner can retrieve report for another examiner's exam (200).
   6. Admin can retrieve report for any exam (200) and any student (200).
   7. Non-existent exam returns 404.
   8. Non-existent student returns 404.
@@ -249,14 +249,14 @@ def test_examiner_exam_report(client, db_session):
     assert data["average_percentage"] == 53.33
 
 
-def test_examiner_forbidden_other_examiner_exam(client, db_session):
-    """Test 5 — Examiner cannot access another examiner's exam report (403)."""
+def test_examiner_can_view_other_examiner_exam(client, db_session):
+    """Test 5 — Examiner can access another examiner's exam report (200)."""
     ex2 = db_session.query(User).filter(User.email == "ex2_rpt@test.com").first()
     exam1 = db_session.query(Exam).filter(Exam.title == "Mathematics Midterm").first()
     headers = get_auth_header(ex2.id, ex2.email, "examiner")
 
     resp = client.get(f"/reports/exams/{exam1.id}", headers=headers)
-    assert resp.status_code == 403
+    assert resp.status_code == 200
 
 
 def test_admin_exam_report(client, db_session):

@@ -14,14 +14,14 @@ import Footer from '../components/common/Footer';
  */
 const AppLayout = ({ children }) => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [sidebarWidth, setSidebarWidth] = useState(260);
+  const [sidebarWidth, setSidebarWidth] = useState(250);
 
   const handleSidebarWidthChange = (width) => {
     setSidebarWidth(width);
   };
 
   return (
-    <div style={{ backgroundColor: 'var(--app-bg)', minHeight: '100vh' }}>
+    <div style={{ backgroundColor: 'var(--app-bg)', height: '100vh', overflow: 'hidden' }}>
       {/* Top Navigation Bar - Fixed */}
       <Navbar onToggleSidebar={() => setSidebarOpen((prev) => !prev)} />
 
@@ -32,21 +32,20 @@ const AppLayout = ({ children }) => {
         onWidthChange={handleSidebarWidthChange}
       />
 
-      {/* Main Content - Scrollable with margins */}
+      {/* Main column: scrollable page content with the footer fixed below it */}
       <div
-        className="p-3 p-md-4 overflow-auto"
+        className="app-main-column d-flex flex-column"
         style={{ 
-          marginLeft: `${sidebarWidth}px`,
+          '--sidebar-width': `${sidebarWidth}px`,
           marginTop: '56px',
           height: 'calc(100vh - 56px)',
           transition: 'margin-left 0.3s ease-in-out'
         }}
       >
-        <div style={{ minHeight: 'calc(100vh - 56px - 57px)' }}>
+        <main className="flex-grow-1 p-3 p-md-4 overflow-auto" style={{ minHeight: 0 }}>
           {children ? children : <Outlet />}
-        </div>
+        </main>
 
-        {/* Footer at bottom of main content area */}
         <Footer />
       </div>
     </div>

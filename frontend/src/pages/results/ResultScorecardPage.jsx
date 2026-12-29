@@ -7,7 +7,9 @@ import ResultBreakdownChart from '../../components/results/ResultBreakdownChart'
 // ── Helpers ──────────────────────────────────────────────────────────────────
 const formatDate = (dateStr) => {
   if (!dateStr) return '—';
-  const d = new Date(dateStr);
+  // The API sends UTC times without a zone suffix; mark them so they show in local time
+  const hasZone = /(Z|[+-]\d{2}:?\d{2})$/i.test(dateStr);
+  const d = new Date(hasZone ? dateStr : `${dateStr}Z`);
   return isNaN(d.getTime())
     ? dateStr
     : d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
@@ -88,7 +90,7 @@ const DetailRow = ({ label, value }) => {
   return (
     <tr>
       <td className="text-muted small pe-4 py-2" style={{ whiteSpace: 'nowrap', width: '40%' }}>{label}</td>
-      <td className="fw-semibold small py-2">{String(value)}</td>
+      <td className="fw-semibold small py-2">{React.isValidElement(value) ? value : String(value)}</td>
     </tr>
   );
 };
@@ -364,8 +366,6 @@ const ResultScorecardPage = () => {
               <table className="table table-sm table-borderless mb-0">
                 <tbody>
                   <DetailRow label="Attempt ID" value={result.attempt_id || result.id || attemptId} />
-                  <DetailRow label="Student Name" value={result.student_name} />
-                  <DetailRow label="Exam Name" value={result.exam_name || result.exam_title} />
                   <DetailRow label="Exam Date" value={formatDate(result.exam_date || result.started_at)} />
                   <DetailRow label="Submission Time" value={formatDate(result.submitted_at || result.submission_time)} />
                   <DetailRow label="Result Calculated At" value={formatDate(result.calculated_at || result.result_date)} />

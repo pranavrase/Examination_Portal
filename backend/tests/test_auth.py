@@ -5,7 +5,7 @@ from app.models.user import User
 from app.core.security import hash_password
 
 
-def test_01_successful_registration(client):
+def test_01_successful_registration(client, register):
     """1. Successful registration"""
     payload = {
         "email": "student1@example.com",
@@ -13,7 +13,7 @@ def test_01_successful_registration(client):
         "full_name": "John Student",
         "role": "student"
     }
-    response = client.post("/auth/register", json=payload)
+    response = register(payload)
     assert response.status_code == 201
     data = response.json()
     assert data["email"] == "student1@example.com"
@@ -24,22 +24,22 @@ def test_01_successful_registration(client):
     assert "password_hash" not in data
 
 
-def test_02_duplicate_registration(client):
+def test_02_duplicate_registration(client, register):
     """2. Duplicate registration"""
     payload = {
         "email": "duplicate@example.com",
         "password": "SecurePassword123",
         "full_name": "User One"
     }
-    res1 = client.post("/auth/register", json=payload)
+    res1 = register(payload)
     assert res1.status_code == 201
 
-    res2 = client.post("/auth/register", json=payload)
+    res2 = register(payload)
     assert res2.status_code == 409
     assert "already registered" in res2.json()["detail"]
 
 
-def test_03_successful_login(client):
+def test_03_successful_login(client, register):
     """3. Successful login"""
     # Register user first
     reg_payload = {
@@ -47,7 +47,7 @@ def test_03_successful_login(client):
         "password": "MySecretPassword123",
         "full_name": "Login User"
     }
-    client.post("/auth/register", json=reg_payload)
+    register(reg_payload)
 
     # Login
     login_payload = {
@@ -63,14 +63,14 @@ def test_03_successful_login(client):
     assert data["user"]["email"] == "loginuser@example.com"
 
 
-def test_04_incorrect_password(client):
+def test_04_incorrect_password(client, register):
     """4. Incorrect password"""
     reg_payload = {
         "email": "wrongpwd@example.com",
         "password": "CorrectPassword123",
         "full_name": "Wrong Password Test"
     }
-    client.post("/auth/register", json=reg_payload)
+    register(reg_payload)
 
     login_payload = {
         "email": "wrongpwd@example.com",
@@ -114,14 +114,14 @@ def test_06_inactive_user_login(client, db_session):
     assert "inactive" in response.json()["detail"].lower()
 
 
-def test_07_access_token_verification(client):
+def test_07_access_token_verification(client, register):
     """7. Access-token verification"""
     reg_payload = {
         "email": "verifyuser@example.com",
         "password": "Password123",
         "full_name": "Verify User"
     }
-    client.post("/auth/register", json=reg_payload)
+    register(reg_payload)
     login_res = client.post("/auth/login", json={"email": "verifyuser@example.com", "password": "Password123"})
     access_token = login_res.json()["access_token"]
 
@@ -145,14 +145,14 @@ def test_08_expired_access_token(client):
     assert "expired" in response.json()["detail"].lower() or "validate" in response.json()["detail"].lower()
 
 
-def test_09_valid_refresh_token(client):
+def test_09_valid_refresh_token(client, register):
     """9. Valid refresh token"""
     reg_payload = {
         "email": "refreshuser@example.com",
         "password": "Password123",
         "full_name": "Refresh User"
     }
-    client.post("/auth/register", json=reg_payload)
+    register(reg_payload)
     login_res = client.post("/auth/login", json={"email": "refreshuser@example.com", "password": "Password123"})
     refresh_token = login_res.json()["refresh_token"]
 
@@ -168,14 +168,14 @@ def test_10_invalid_refresh_token(client):
     assert ref_res.status_code == 401
 
 
-def test_11_revoked_refresh_token(client):
+def test_11_revoked_refresh_token(client, register):
     """11. Revoked refresh token"""
     reg_payload = {
         "email": "revokeduser@example.com",
         "password": "Password123",
         "full_name": "Revoked User"
     }
-    client.post("/auth/register", json=reg_payload)
+    register(reg_payload)
     login_res = client.post("/auth/login", json={"email": "revokeduser@example.com", "password": "Password123"})
     refresh_token = login_res.json()["refresh_token"]
 
@@ -189,14 +189,14 @@ def test_11_revoked_refresh_token(client):
     assert "revoked" in ref_res.json()["detail"].lower() or "inactive" in ref_res.json()["detail"].lower()
 
 
-def test_12_logout(client):
+def test_12_logout(client, register):
     """12. Logout"""
     reg_payload = {
         "email": "logoutuser@example.com",
         "password": "Password123",
         "full_name": "Logout User"
     }
-    client.post("/auth/register", json=reg_payload)
+    register(reg_payload)
     login_res = client.post("/auth/login", json={"email": "logoutuser@example.com", "password": "Password123"})
     refresh_token = login_res.json()["refresh_token"]
 
@@ -205,7 +205,7 @@ def test_12_logout(client):
     assert logout_res.json()["message"] == "Successfully logged out"
 
 
-def test_13_password_reset_flow(client, db_session):
+def test_13_password_reset_flow(client, db_session, register):
     """13. Password reset flow"""
     # Register user
     reg_payload = {
@@ -213,7 +213,7 @@ def test_13_password_reset_flow(client, db_session):
         "password": "OldPassword123",
         "full_name": "Reset Password User"
     }
-    client.post("/auth/register", json=reg_payload)
+    register(reg_payload)
 
     # Forgot password request
     forgot_res = client.post("/auth/forgot-password", json={"email": "resetpwd@example.com"})
@@ -240,9 +240,9 @@ def test_13_password_reset_flow(client, db_session):
     assert new_login.status_code == 200
 
 
-def test_14_access_token_revoked_after_logout(client):
+def test_14_access_token_revoked_after_logout(client, register):
     """Access token stops working as soon as its session is logged out."""
-    client.post("/auth/register", json={
+    register({
         "email": "logoutuser@example.com",
         "password": "SecurePassword123",
         "full_name": "Logout User",
@@ -262,3 +262,12 @@ def test_14_access_token_revoked_after_logout(client):
 
     assert client.get("/auth/me", headers=headers).status_code == 401
     assert client.get("/auth/me", headers=refreshed_headers).status_code == 401
+
+
+@pytest.mark.parametrize("password", ["Password123!", "Password@123", "password123!", "Password123"])
+def test_common_test_passwords_do_not_open_other_accounts(client, register, password):
+    register({"email": "owner@example.com", "password": "OwnersRealPass#1", "full_name": "Owner"})
+    res = client.post("/auth/login", json={"email": "owner@example.com", "password": password})
+    assert res.status_code == 401
+    res = client.post("/auth/login", json={"email": "owner@example.com", "password": "OwnersRealPass#1"})
+    assert res.status_code == 200

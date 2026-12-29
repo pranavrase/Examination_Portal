@@ -1,5 +1,5 @@
 from typing import List, Optional, Union
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from fastapi import APIRouter, Depends, Query, UploadFile, File, status
 from sqlalchemy.orm import Session
 
@@ -150,6 +150,25 @@ def delete_question(
         "message": f"Question with ID {question_id} deleted successfully",
         "id": question_id,
     }
+
+
+class BulkDeleteRequest(BaseModel):
+    ids: List[int] = Field(..., min_length=1, max_length=500)
+
+
+@router.post(
+    "/bulk-delete",
+    status_code=status.HTTP_200_OK,
+    summary="Delete several questions (Admin only)",
+    dependencies=[Depends(require_role(["admin"]))],
+)
+def bulk_delete_questions(
+    payload: BulkDeleteRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    """Delete the chosen questions, except those in an exam or already answered by students."""
+    return question_service.delete_questions(db=db, question_ids=payload.ids, current_user=current_user)
 
 
 # ---------------------------------------------------------------------------

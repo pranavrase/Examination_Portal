@@ -38,7 +38,7 @@ const AuditLogViewer = ({ logs = [], loading, error, onRefresh }) => {
               ></span>
             )}
           </h5>
-          <p className="text-muted fs-7 mb-0">Track administrative, role assignment, and security events</p>
+          <p className="text-muted fs-7 mb-0">Track administrative, exam and security events. Logs older than 60 days are deleted automatically.</p>
         </div>
 
         {onRefresh && (
@@ -124,8 +124,9 @@ const AuditLogViewer = ({ logs = [], loading, error, onRefresh }) => {
                     </td>
                     <td>
                       <span className="fw-semibold text-dark fs-7">
-                        {log.user_email || (typeof log.user === 'object' ? log.user?.email || log.user?.full_name : log.user) || log.username || log.student_name || log.actor || (log.user_id ? `User #${log.user_id}` : 'System')}
+                        {log.user_name || (log.entity_type === 'user' ? 'Unknown' : 'System')}
                       </span>
+                      {log.user_role && <div className="text-muted fs-8 text-capitalize">{log.user_role}</div>}
                     </td>
                     <td>
                       <span className={`badge ${getActionBadge(log.action || log.action_type)} px-2 py-1 fs-8 text-uppercase`}>

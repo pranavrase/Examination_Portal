@@ -21,7 +21,7 @@ const AdminDashboardContent = () => {
     updateRole,
     deactivateUser,
     createExaminer,
-    deleteExaminer,
+    deleteUser,
     clearMessages,
   } = useAdmin();
 
@@ -155,7 +155,7 @@ const AdminDashboardContent = () => {
         onOpenRoleModal={handleOpenRoleModal}
         onDeactivateUser={deactivateUser}
         onOpenCreateExaminer={handleOpenCreateExaminerModal}
-        onDeleteExaminer={deleteExaminer}
+        onDeleteUser={deleteUser}
         onSearchChange={handleSearchUsers}
         onFilterChange={handleFilterUsers}
         onRetry={handleRetryUsers}

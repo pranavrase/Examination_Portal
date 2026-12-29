@@ -55,7 +55,7 @@ def get_coding_questions_by_exam(
         user_roles.add(current_user.role.lower())
     is_privileged = bool(user_roles & {"admin", "examiner"})
     if "examiner" in user_roles and not user_roles & {"admin", "student"}:
-        exam_service.get_managed_exam(db=db, exam_id=exam_id, current_user=current_user)
+        exam_service.get_staff_exam(db=db, exam_id=exam_id, current_user=current_user)
 
     attempt = db.query(ExamAttempt).filter(
         ExamAttempt.exam_id == exam_id,

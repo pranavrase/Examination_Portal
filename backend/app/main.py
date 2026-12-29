@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import settings
 from app.db.base import Base
 from app.db.session import engine, SessionLocal
-from app.routers import auth, users, roles, exams, exam_assignments, questions, question_categories, mcq_engine, coding, students, examiner, autosave, exam_attempts, results, rankings, reports, activity_logs, security_monitoring, notifications, admin
+from app.routers import auth, users, roles, exams, exam_assignments, questions, question_categories, mcq_engine, coding, students, examiner, autosave, exam_attempts, results, rankings, reports, activity_logs, security_monitoring, notifications, admin, camera
 from app.services.exam_attempt_service import auto_submit_expired_attempts
 from app.services.execution_provider import ExecutionServiceUnavailable
 
@@ -24,7 +24,12 @@ from app.models import log as log_model
 from app.models import security as security_model
 from app.models import notification as notification_model
 from app.models import password_reset_otp as password_reset_otp_model
+from app.models import signup_otp as signup_otp_model
+from app.models import camera as camera_model
 
+from app.db.migrations import add_missing_columns, name_old_logouts
+from app.services.activity_log_service import purge_old_logs
+from app.services.camera_service import purge_old_photos
 from app.services.role_service import seed_default_roles, seed_admin_account
 
 # Configure logging
@@ -39,11 +44,13 @@ logger = logging.getLogger(__name__)
 
 # Create database tables
 Base.metadata.create_all(bind=engine)
+add_missing_columns(engine)
 
 # Seed standard system default roles and default admin account
 with SessionLocal() as db_session:
     seed_default_roles(db_session)
     seed_admin_account(db_session)
+    name_old_logouts(db_session)
 
 # Background task loop for auto-submitting expired attempts
 async def _expiry_scheduler_worker():
@@ -52,6 +59,8 @@ async def _expiry_scheduler_worker():
             await asyncio.sleep(30)
             with SessionLocal() as db_session:
                 auto_submit_expired_attempts(db_session)
+                purge_old_photos(db_session)
+                purge_old_logs(db_session)
         except asyncio.CancelledError:
             break
         except Exception:
@@ -131,6 +140,7 @@ app.include_router(activity_logs.router)
 app.include_router(security_monitoring.router)
 app.include_router(notifications.router)
 app.include_router(admin.router)
+app.include_router(camera.router)
 
 
 @app.get("/", tags=["Health"])

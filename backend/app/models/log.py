@@ -28,6 +28,14 @@ class ActivityLog(Base):
 
     user = relationship("User", foreign_keys=[user_id], backref="activity_logs")
 
+    @property
+    def user_name(self):
+        return (self.user.full_name or self.user.email) if self.user else None
+
+    @property
+    def user_role(self):
+        return self.user.role if self.user else None
+
     @hybrid_property
     def action(self) -> str:
         return self.action_type

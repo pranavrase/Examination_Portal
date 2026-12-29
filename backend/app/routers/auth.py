@@ -26,11 +26,28 @@ from app.services.auth_service import (
     forgot_password_service,
     reset_password_service,
     request_otp_service,
+    request_signup_otp_service,
     verify_otp_service,
     reset_password_with_otp_service
 )
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
+
+
+@router.post(
+    "/register/request-otp",
+    response_model=MessageResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Send an OTP to verify a new user's email"
+)
+def request_signup_otp(
+    req: RequestOTPRequest,
+    db: Session = Depends(get_db)
+):
+    """
+    Send the OTP needed to register. Returns 409 when the email already has an account.
+    """
+    return request_signup_otp_service(db=db, email=req.email)
 
 
 @router.post(
@@ -44,7 +61,7 @@ def register(
     db: Session = Depends(get_db)
 ):
     """
-    Register a new user with email, password, and full name.
+    Register a new user with email, password, full name and the OTP sent to that email.
     """
     user = register_user(db=db, user_in=user_in)
     return user
@@ -73,10 +90,11 @@ def login(
     try:
         user = authenticate_user(db=db, email=credentials.email, password=credentials.password)
     except HTTPException as e:
+        account = db.query(User.id).filter(User.email == credentials.email.lower().strip()).first()
         log_activity(
             db=db,
             action="login_failed",
-            user_id=None,
+            user_id=account.id if account else None,
             entity_type="user",
             description=f"Failed login attempt for email {credentials.email}",
             ip_address=ip_address,
@@ -146,14 +164,17 @@ def logout(
     """
     Revoke refresh token session and set status to inactive.
     """
-    res = logout_user(db=db, refresh_token=req.refresh_token)
-    log_activity(
-        db=db,
-        action="logout",
-        entity_type="user",
-        description="User logged out and revoked refresh token",
-    )
-    return res
+    user = logout_user(db=db, refresh_token=req.refresh_token)
+    if user:
+        log_activity(
+            db=db,
+            action="logout",
+            user_id=user.id,
+            entity_type="user",
+            entity_id=str(user.id),
+            description=f"User {user.email} logged out",
+        )
+    return MessageResponse(message="Successfully logged out")
 
 
 @router.post(
@@ -200,7 +221,7 @@ def request_otp(
 ):
     """
     Generate and send OTP to registered email for password reset.
-    Obscures account presence for security.
+    Returns 404 when no account uses the email.
     """
     return request_otp_service(db=db, email=req.email)
 

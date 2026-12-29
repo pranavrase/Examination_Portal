@@ -36,7 +36,7 @@ def ctx(db_session):
     }
 
 
-def test_other_examiner_is_locked_out(client, db_session, ctx):
+def test_other_examiner_can_view_but_not_change(client, db_session, ctx):
     exam_id, attempt_id = ctx["attempt"].exam_id, ctx["attempt"].id
     title = db_session.get(Exam, exam_id).title
     paths = [
@@ -48,17 +48,32 @@ def test_other_examiner_is_locked_out(client, db_session, ctx):
         f"/coding/attempts/{attempt_id}/submissions",
     ]
     for path in paths:
-        assert client.get(path, headers=ctx["other"]).status_code == 403, path
+        assert client.get(path, headers=ctx["other"]).status_code == 200, path
         assert client.get(path, headers=ctx["owner"]).status_code == 200, path
+    question = client.get(f"/examiner/exams/{exam_id}/questions", headers=ctx["owner"]).json()
     assert client.put(f"/exams/{exam_id}", json={"title": "Hacked"}, headers=ctx["other"]).status_code == 403
     assert client.delete(f"/exams/{exam_id}", headers=ctx["other"]).status_code == 403
+    for method, path, body in (
+        ("put", f"/examiner/exams/{exam_id}", {"scheduled_end": None}),
+        ("delete", f"/examiner/exams/{exam_id}", None),
+        ("patch", f"/examiner/exams/{exam_id}/publish", None),
+        ("post", f"/examiner/exams/{exam_id}/generate-paper", {"aptitude_count": 1}),
+        ("post", f"/examiner/exams/{exam_id}/assign", {"student_ids": [ctx["student"].id]}),
+        ("delete", f"/examiner/exams/{exam_id}/questions/1", None),
+    ):
+        res = client.request(method, path, json=body, headers=ctx["other"])
+        assert res.status_code == 403, (path, res.text)
+    assert client.get(f"/examiner/exams/{exam_id}/questions", headers=ctx["other"]).json() == question
+    listed = {k: client.get("/examiner/exams", headers=ctx[k]).json()["items"][0] for k in ("owner", "other")}
+    assert listed["owner"]["can_manage"] and not listed["other"]["can_manage"]
+    assert listed["other"]["created_by_name"]
     notice = {"title": "Hello", "message": "Hello", "target_exam_id": exam_id}
     assert client.post("/examiner/notifications", json=notice, headers=ctx["other"]).status_code == 403
     db_session.expire_all()
     assert db_session.get(Exam, exam_id).title == title
 
 
-def test_dashboards_only_cover_own_exams(client, db_session, ctx):
+def test_dashboards_cover_every_examiners_exams(client, db_session, ctx):
     student = ctx["student"]
     if not db_session.query(ExamAssignment).filter_by(student_id=student.id).first():
         db_session.add(ExamAssignment(exam_id=ctx["attempt"].exam_id, student_id=student.id))
@@ -75,19 +90,19 @@ def test_dashboards_only_cover_own_exams(client, db_session, ctx):
             sum(len(c["assigned_exams"]) for c in candidates),
         )
 
-    assert view(ctx["other"]) == (0, 0, 0, 0, 0)
+    assert view(ctx["other"]) == view(ctx["owner"])
     assert all(count >= 1 for count in view(ctx["owner"]))
 
 
-def test_activity_logs_hide_other_examiners_exams(client, db_session, ctx):
+def test_activity_logs_are_shared_between_examiners(client, db_session, ctx):
     log = log_activity(
         db=db_session, action="exam_submit", user_id=ctx["student"].id,
         entity_type="exam_attempt", entity_id=ctx["attempt"].id, description="submitted",
     )
     ids = lambda h: [i["id"] for i in client.get("/activity-logs", headers=h).json()["items"]]
-    assert log.id in ids(ctx["owner"]) and log.id not in ids(ctx["other"])
+    assert log.id in ids(ctx["owner"]) and log.id in ids(ctx["other"])
     assert client.get(f"/activity-logs/{log.id}", headers=ctx["owner"]).status_code == 200
-    assert client.get(f"/activity-logs/{log.id}", headers=ctx["other"]).status_code == 403
+    assert client.get(f"/activity-logs/{log.id}", headers=ctx["other"]).status_code == 200
 
 
 class _DownProvider:

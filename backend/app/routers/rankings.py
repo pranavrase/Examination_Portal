@@ -109,20 +109,6 @@ def compute_rankings(
     Trigger deterministic ranking computation for an examination.
     Safe to execute repeatedly (idempotent).
     """
-    # If examiner, verify ownership
-    user_roles = {r.name.lower() for r in current_user.roles}
-    if current_user.role:
-        user_roles.add(current_user.role.lower())
-
-    if "admin" not in user_roles and "examiner" in user_roles:
-        from app.models.exam import Exam
-        from fastapi import HTTPException
-        exam = db.query(Exam).filter(Exam.id == exam_id).first()
-        if not exam:
-            raise HTTPException(status_code=404, detail=f"Exam {exam_id} not found")
-        if exam.created_by != current_user.id:
-            raise HTTPException(status_code=403, detail="Examiners can only compute rankings for their own exams")
-
     rankings = ranking_service.compute_rankings_for_exam(exam_id=exam_id, db=db)
     return RankingComputeResponse(
         success=True,

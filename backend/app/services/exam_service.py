@@ -1,10 +1,13 @@
+from datetime import datetime, timezone
 from typing import List, Optional, Dict, Any
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm.attributes import flag_modified, set_committed_value
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from app.models.exam import Exam, ExamSettings, ExamAssignment
 from app.models.user import User
+from app.services.activity_log_service import log_activity
 from app.schemas.exam import (
     ExamCreate,
     ExamUpdate,
@@ -21,6 +24,11 @@ def _is_admin(user: User) -> bool:
     return "admin" in user_roles
 
 
+def _is_examiner(user: User) -> bool:
+    """Helper to check if a user possesses the examiner role."""
+    return "examiner" in {r.name.lower() for r in user.roles} | {(user.role or "").lower()}
+
+
 def _is_student(user: User) -> bool:
     """Helper to check if a user possesses the student role."""
     user_roles = {r.name.lower() for r in user.roles}
@@ -31,11 +39,11 @@ def _is_student(user: User) -> bool:
 
 def validate_exam_owner(exam: Exam, current_user: User) -> None:
     """Allow admins and the examiner who created the exam; reject everyone else."""
-    if _is_admin(current_user) or exam.created_by == current_user.id:
+    if can_manage_exam(exam, current_user):
         return
     raise HTTPException(
         status_code=status.HTTP_403_FORBIDDEN,
-        detail="You can only access exams you created",
+        detail="Only the examiner who created this exam or an admin can change it",
     )
 
 
@@ -64,16 +72,20 @@ def _format_description_and_instructions(description: Optional[str], instruction
 
 
 def _extract_instructions(exam: Optional[Exam]) -> Optional[Exam]:
+    """
+    Split the stored text into description and instructions for reading. This must not count
+    as a change to the exam, or the next save would remove its instructions.
+    """
     if not exam:
         return exam
     raw_desc = exam.description or ""
     if "[INSTRUCTIONS]\n" in raw_desc:
         parts = raw_desc.split("[INSTRUCTIONS]\n", 1)
-        exam.description = parts[0].strip() or None
+        set_committed_value(exam, "description", parts[0].strip() or None)
         setattr(exam, "instructions", parts[1].strip())
     elif "[INSTRUCTIONS]" in raw_desc:
         parts = raw_desc.split("[INSTRUCTIONS]", 1)
-        exam.description = parts[0].strip() or None
+        set_committed_value(exam, "description", parts[0].strip() or None)
         setattr(exam, "instructions", parts[1].strip())
     else:
         setattr(exam, "instructions", None)
@@ -83,7 +95,7 @@ def _extract_instructions(exam: Optional[Exam]) -> Optional[Exam]:
 def get_exam_by_id(db: Session, exam_id: int, current_user: User) -> Exam:
     """
     Retrieve an exam by ID and validate caller authorization.
-    Admins can view any exam; Examiners can only view their own exams;
+    Admins and examiners can view any exam;
     Students can view published exams or exams assigned to them.
     """
     exam = db.query(Exam).options(joinedload(Exam.settings)).filter(Exam.id == exam_id).first()
@@ -93,7 +105,7 @@ def get_exam_by_id(db: Session, exam_id: int, current_user: User) -> Exam:
             detail=f"Exam with ID {exam_id} not found",
         )
 
-    if _is_admin(current_user):
+    if _is_admin(current_user) or _is_examiner(current_user):
         return _extract_instructions(exam)
 
     if _is_student(current_user):
@@ -112,6 +124,21 @@ def get_exam_by_id(db: Session, exam_id: int, current_user: User) -> Exam:
     return _extract_instructions(exam)
 
 
+def get_staff_exam(db: Session, exam_id: int, current_user: User) -> Exam:
+    """Retrieve an exam for viewing by any admin or examiner, whoever created it. Never for students."""
+    if not (_is_admin(current_user) or _is_examiner(current_user)):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only examiners and admins can view this",
+        )
+    return get_exam_by_id(db=db, exam_id=exam_id, current_user=current_user)
+
+
+def can_manage_exam(exam: Exam, current_user: User) -> bool:
+    """Whether the caller may change the exam. Every examiner can view it."""
+    return _is_admin(current_user) or exam.created_by == current_user.id
+
+
 def get_managed_exam(db: Session, exam_id: int, current_user: User) -> Exam:
     """
     Retrieve an exam the caller may manage (admin or creator).
@@ -122,10 +149,32 @@ def get_managed_exam(db: Session, exam_id: int, current_user: User) -> Exam:
     return exam
 
 
+def log_exam_change(db: Session, action: str, exam_id: int, user_id: int, description: str) -> None:
+    """Add an activity log entry that is saved by the caller's commit, together with the change itself."""
+    log_activity(
+        db=db, action=action, user_id=user_id, entity_type="exam", entity_id=exam_id,
+        description=description, commit=False,
+    )
+
+
+def _validate_window(start: Optional[datetime], end: Optional[datetime]) -> None:
+    if start and end and end <= start:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="The end date and time must be after the start",
+        )
+
+
 def create_exam(db: Session, exam_in: ExamCreate, creator_id: int) -> Exam:
     """
     Create a new Exam along with its 1-to-1 ExamSettings within a transaction.
     """
+    _validate_window(exam_in.scheduled_start, exam_in.scheduled_end)
+    if exam_in.scheduled_end and exam_in.scheduled_end <= datetime.now(timezone.utc).replace(tzinfo=None):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="The end date and time must be in the future",
+        )
     try:
         initial_status = getattr(exam_in, "status", None) or "draft"
         combined_desc = _format_description_and_instructions(exam_in.description, getattr(exam_in, "instructions", None))
@@ -134,6 +183,8 @@ def create_exam(db: Session, exam_in: ExamCreate, creator_id: int) -> Exam:
             description=combined_desc,
             created_by=creator_id,
             status=initial_status,
+            scheduled_start=exam_in.scheduled_start,
+            scheduled_end=exam_in.scheduled_end,
         )
         db.add(exam)
         db.flush()  # Populates exam.id
@@ -146,6 +197,7 @@ def create_exam(db: Session, exam_in: ExamCreate, creator_id: int) -> Exam:
             negative_marking_ratio=exam_in.settings.negative_marking_ratio,
             randomize_questions=exam_in.settings.randomize_questions,
             randomize_options=exam_in.settings.randomize_options,
+            camera_required=exam_in.settings.camera_required,
         )
         db.add(settings)
 
@@ -156,6 +208,8 @@ def create_exam(db: Session, exam_in: ExamCreate, creator_id: int) -> Exam:
                 if _is_student(u):
                     db.add(ExamAssignment(exam_id=exam.id, student_id=u.id))
 
+        state = " and published it" if exam.status == "published" else ""
+        log_exam_change(db, "exam_created", exam.id, creator_id, f"Created exam '{exam.title}'{state}")
         db.commit()
         db.refresh(exam)
         return _extract_instructions(exam)
@@ -185,15 +239,26 @@ def update_exam(db: Session, exam_id: int, exam_in: ExamUpdate, current_user: Us
             detail="Cannot modify a closed exam",
         )
 
+    # Only change the window when it was sent; sending null removes that limit
+    window = {
+        field: getattr(exam_in, field) if field in exam_in.model_fields_set else getattr(exam, field)
+        for field in ("scheduled_start", "scheduled_end")
+    }
+    _validate_window(window["scheduled_start"], window["scheduled_end"])
+
     try:
         if exam_in.title is not None:
             exam.title = exam_in.title.strip()
+
+        exam.scheduled_start = window["scheduled_start"]
+        exam.scheduled_end = window["scheduled_end"]
 
         # Handle description and instructions updates
         new_desc = exam_in.description if exam_in.description is not None else exam.description
         new_inst = exam_in.instructions if getattr(exam_in, "instructions", None) is not None else getattr(exam, "instructions", None)
         if exam_in.description is not None or getattr(exam_in, "instructions", None) is not None:
             exam.description = _format_description_and_instructions(new_desc, new_inst)
+            flag_modified(exam, "description")
 
         if getattr(exam_in, "status", None) is not None:
             exam.status = exam_in.status
@@ -215,6 +280,9 @@ def update_exam(db: Session, exam_id: int, exam_in: ExamUpdate, current_user: Us
                 if value is not None:
                     setattr(exam.settings, key, value)
 
+        only_dates = exam_in.model_fields_set <= {"scheduled_start", "scheduled_end"}
+        what = "Changed the dates of" if only_dates else "Edited"
+        log_exam_change(db, "exam_updated", exam.id, current_user.id, f"{what} exam '{exam.title}'")
         db.commit()
         db.refresh(exam)
         return _extract_instructions(exam)
@@ -255,6 +323,7 @@ def update_exam_settings(db: Session, exam_id: int, settings_in: ExamSettingsUpd
             if value is not None:
                 setattr(settings, key, value)
 
+        log_exam_change(db, "exam_updated", exam.id, current_user.id, f"Edited the settings of exam '{exam.title}'")
         db.commit()
         db.refresh(settings)
         return settings
@@ -303,9 +372,10 @@ def publish_exam(db: Session, exam_id: int, current_user: User) -> Exam:
 
     try:
         exam.status = "published"
+        log_exam_change(db, "exam_published", exam.id, current_user.id, f"Published exam '{exam.title}'")
         db.commit()
         db.refresh(exam)
-        return exam
+        return _extract_instructions(exam)
     except SQLAlchemyError as e:
         db.rollback()
         raise HTTPException(
@@ -334,6 +404,7 @@ def delete_exam(db: Session, exam_id: int, current_user: User) -> bool:
         )
 
     try:
+        log_exam_change(db, "system", exam.id, current_user.id, f"Deleted exam '{exam.title}'")
         db.delete(exam)
         db.commit()
         return True
@@ -354,14 +425,9 @@ def list_exams(
     search: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
-    List exams with pagination and filtering.
-    - Admins can view all exams.
-    - Examiners view only exams they created.
+    List all exams with pagination and filtering, for admins and examiners.
     """
     query = db.query(Exam).options(joinedload(Exam.settings))
-
-    if not _is_admin(current_user):
-        query = query.filter(Exam.created_by == current_user.id)
 
     if status_filter:
         query = query.filter(Exam.status == status_filter.lower())
@@ -484,7 +550,7 @@ def list_exam_assignments(
     """
     List all assigned students for an exam.
     """
-    exam = get_managed_exam(db=db, exam_id=exam_id, current_user=current_user)
+    exam = get_staff_exam(db=db, exam_id=exam_id, current_user=current_user)
 
     query = db.query(ExamAssignment).filter(ExamAssignment.exam_id == exam.id)
     total = query.count()
