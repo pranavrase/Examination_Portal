@@ -477,7 +477,7 @@ def get_result_for_student(
     """
     Fetch a Result, enforcing ownership rules:
       - Student → own attempt only
-      - Examiner → any attempt (they own the exam)
+      - Examiner → any attempt 
       - Admin → any attempt
 
     Returns (Result, ExamAttempt) or raises HTTPException.
@@ -490,16 +490,8 @@ def get_result_for_student(
         )
 
     # Authorization check
-    if _is_admin(current_user):
-        pass  # full access
-    elif _is_examiner(current_user):
-        # Examiners can see results for exams they created
-        exam = db.query(Exam).filter(Exam.id == attempt.exam_id).first()
-        if exam and exam.created_by != current_user.id:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Examiners can only view results for their own exams",
-            )
+    if _is_admin(current_user) or _is_examiner(current_user):
+        pass  # staff see the results of every exam
     else:
         # Student — own attempt only
         if attempt.student_id != current_user.id:
@@ -529,8 +521,7 @@ def get_results_for_exam(
 ) -> List[Tuple[Result, ExamAttempt]]:
     """
     Fetch all results for an exam.
-    Admin → all exams.
-    Examiner → exams they created only.
+    Admin and examiner → all exams.
     Student → not permitted.
     """
     if _is_student(current_user) and not _is_admin(current_user) and not _is_examiner(current_user):
@@ -545,13 +536,6 @@ def get_results_for_exam(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Exam {exam_id} not found",
         )
-
-    if _is_examiner(current_user) and not _is_admin(current_user):
-        if exam.created_by != current_user.id:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="You can only view results for exams you created",
-            )
 
     attempts: List[ExamAttempt] = (
         db.query(ExamAttempt)

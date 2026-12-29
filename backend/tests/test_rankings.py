@@ -12,7 +12,7 @@ Tests verify:
   8. Student self-rank: students can view own rank, score & percentile on /my-rank.
   9. Student without submission receives 404 on /my-rank.
  10. Examiner access: examiner can access full leaderboard for own exam.
- 11. Examiner forbidden from other examiner's exam leaderboard (403).
+ 11. Examiner can view another examiner's exam leaderboard.
  12. Admin access: admin can access leaderboard for any exam.
  13. Nonexistent exam returns 404.
  14. Data consistency: Ranking.score matches Result.total_marks_obtained.
@@ -371,14 +371,14 @@ def test_10_examiner_can_view_own_exam_leaderboard(client, db_session):
     assert data["rankings"][0]["student_id"] == s1.id
 
 
-def test_11_examiner_cannot_view_other_examiner_exam_leaderboard(client, db_session):
-    """Examiners are rejected (403) when attempting to view another examiner's leaderboard."""
+def test_11_examiner_can_view_other_examiner_exam_leaderboard(client, db_session):
+    """Examiners can view the leaderboard of another examiner's exam."""
     exam1 = db_session.query(Exam).filter(Exam.title == "Rank Exam 1").first()  # owned by examiner1
     examiner2 = db_session.query(User).filter(User.email == "examiner2_rk@test.com").first()
 
     headers = get_auth_header(examiner2.id, examiner2.email, "examiner")
     res = client.get(f"/exams/{exam1.id}/leaderboard", headers=headers)
-    assert res.status_code == 403
+    assert res.status_code == 200
 
 
 def test_12_admin_can_view_any_exam_leaderboard(client, db_session):

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { getCameraAlerts } from '../../api/examinerApi';
+import { useAuth } from '../../context/AuthContext';
 
 const STATES = {
   ok: { label: 'Face visible', color: 'success' },
@@ -27,6 +28,7 @@ const Photo = ({ src, name }) =>
 
 /** Latest camera photo of each student in exams that need a camera, with their saved alerts. */
 const CameraFeed = ({ sessions }) => {
+  const { role } = useAuth();
   const [openSession, setOpenSession] = useState(null);
   const [alerts, setAlerts] = useState([]);
   const [alertsStatus, setAlertsStatus] = useState('idle'); // 'loading' | 'ready' | 'error'
@@ -108,7 +110,9 @@ const CameraFeed = ({ sessions }) => {
                     </div>
                   ))}
                 </div>
-                <p className="text-muted small mt-3 mb-0">Saved photos are deleted after 30 days.</p>
+                {role === 'admin' && (
+                  <p className="text-muted small mt-3 mb-0">Saved photos are deleted after 30 days.</p>
+                )}
               </div>
             </div>
           </div>

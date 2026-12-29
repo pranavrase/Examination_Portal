@@ -22,6 +22,11 @@ def _is_admin(user: User) -> bool:
     return "admin" in user_roles
 
 
+def _is_examiner(user: User) -> bool:
+    """Helper to check if a user possesses the examiner role."""
+    return "examiner" in {r.name.lower() for r in user.roles} | {(user.role or "").lower()}
+
+
 def _is_student(user: User) -> bool:
     """Helper to check if a user possesses the student role."""
     user_roles = {r.name.lower() for r in user.roles}
@@ -32,11 +37,11 @@ def _is_student(user: User) -> bool:
 
 def validate_exam_owner(exam: Exam, current_user: User) -> None:
     """Allow admins and the examiner who created the exam; reject everyone else."""
-    if _is_admin(current_user) or exam.created_by == current_user.id:
+    if can_manage_exam(exam, current_user):
         return
     raise HTTPException(
         status_code=status.HTTP_403_FORBIDDEN,
-        detail="You can only access exams you created",
+        detail="Only the examiner who created this exam or an admin can change it",
     )
 
 
@@ -84,7 +89,7 @@ def _extract_instructions(exam: Optional[Exam]) -> Optional[Exam]:
 def get_exam_by_id(db: Session, exam_id: int, current_user: User) -> Exam:
     """
     Retrieve an exam by ID and validate caller authorization.
-    Admins can view any exam; Examiners can only view their own exams;
+    Admins and examiners can view any exam;
     Students can view published exams or exams assigned to them.
     """
     exam = db.query(Exam).options(joinedload(Exam.settings)).filter(Exam.id == exam_id).first()
@@ -94,7 +99,7 @@ def get_exam_by_id(db: Session, exam_id: int, current_user: User) -> Exam:
             detail=f"Exam with ID {exam_id} not found",
         )
 
-    if _is_admin(current_user):
+    if _is_admin(current_user) or _is_examiner(current_user):
         return _extract_instructions(exam)
 
     if _is_student(current_user):
@@ -111,6 +116,21 @@ def get_exam_by_id(db: Session, exam_id: int, current_user: User) -> Exam:
 
     validate_exam_owner(exam, current_user)
     return _extract_instructions(exam)
+
+
+def get_staff_exam(db: Session, exam_id: int, current_user: User) -> Exam:
+    """Retrieve an exam for viewing by any admin or examiner, whoever created it. Never for students."""
+    if not (_is_admin(current_user) or _is_examiner(current_user)):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only examiners and admins can view this",
+        )
+    return get_exam_by_id(db=db, exam_id=exam_id, current_user=current_user)
+
+
+def can_manage_exam(exam: Exam, current_user: User) -> bool:
+    """Whether the caller may change the exam. Every examiner can view it."""
+    return _is_admin(current_user) or exam.created_by == current_user.id
 
 
 def get_managed_exam(db: Session, exam_id: int, current_user: User) -> Exam:
@@ -382,14 +402,9 @@ def list_exams(
     search: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
-    List exams with pagination and filtering.
-    - Admins can view all exams.
-    - Examiners view only exams they created.
+    List all exams with pagination and filtering, for admins and examiners.
     """
     query = db.query(Exam).options(joinedload(Exam.settings))
-
-    if not _is_admin(current_user):
-        query = query.filter(Exam.created_by == current_user.id)
 
     if status_filter:
         query = query.filter(Exam.status == status_filter.lower())
@@ -512,7 +527,7 @@ def list_exam_assignments(
     """
     List all assigned students for an exam.
     """
-    exam = get_managed_exam(db=db, exam_id=exam_id, current_user=current_user)
+    exam = get_staff_exam(db=db, exam_id=exam_id, current_user=current_user)
 
     query = db.query(ExamAssignment).filter(ExamAssignment.exam_id == exam.id)
     total = query.count()

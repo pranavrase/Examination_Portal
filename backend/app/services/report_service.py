@@ -68,7 +68,7 @@ def _is_student(user: User) -> bool:
 def _verify_exam_access(exam: Exam, user: User) -> None:
     if _is_admin(user):
         return
-    if _is_examiner(user) and exam.created_by == user.id:
+    if _is_examiner(user):
         return
     raise HTTPException(
         status_code=status.HTTP_403_FORBIDDEN,
@@ -229,11 +229,6 @@ def get_student_performance_report(
             ExamAttempt.status.in_(["submitted", "auto_submitted"]),
         )
     )
-
-    if _is_examiner(current_user) and not _is_admin(current_user):
-        attempts_query = attempts_query.join(Exam, ExamAttempt.exam_id == Exam.id).filter(
-            Exam.created_by == current_user.id
-        )
 
     attempts = attempts_query.order_by(ExamAttempt.submitted_at.desc()).all()
 
@@ -469,10 +464,6 @@ def get_candidate_wise_report(
         .filter(ExamAttempt.status.in_(["submitted", "auto_submitted"]))
     )
 
-    # Scoping: If examiner (and not admin), restrict to exams owned by examiner
-    if _is_examiner(current_user) and not _is_admin(current_user):
-        query = query.filter(Exam.created_by == current_user.id)
-
     # Filters
     if exam_id:
         query = query.filter(Exam.id == exam_id)
@@ -570,9 +561,6 @@ def get_topic_wise_report(
         .join(Exam, ExamQuestion.exam_id == Exam.id)
         .outerjoin(QuestionCategory, Question.category_id == QuestionCategory.id)
     )
-
-    if _is_examiner(current_user) and not _is_admin(current_user):
-        eq_query = eq_query.filter(Exam.created_by == current_user.id)
 
     if exam_id:
         eq_query = eq_query.filter(Exam.id == exam_id)

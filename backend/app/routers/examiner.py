@@ -104,11 +104,7 @@ def get_examiner_stats(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_active_user),
 ) -> Dict[str, Any]:
-    exam_query = db.query(Exam)
-    if not _is_admin_user(current_user):
-        exam_query = exam_query.filter(Exam.created_by == current_user.id)
-
-    exams_list = exam_query.order_by(Exam.created_at.desc()).all()
+    exams_list = db.query(Exam).order_by(Exam.created_at.desc()).all()
     total_exams = len(exams_list)
     published_exams = sum(1 for e in exams_list if e.status == "published")
     draft_exams = sum(1 for e in exams_list if e.status == "draft")
@@ -121,16 +117,16 @@ def get_examiner_stats(
     total_questions = q_query.count()
 
     # Total assigned candidates
-    own_exam_ids = [e.id for e in exams_list]
+    exam_ids = [e.id for e in exams_list]
     total_candidates = 0
     total_submissions = 0
     avg_score = 0.0
     pass_percentage = 0.0
 
-    if own_exam_ids:
+    if exam_ids:
         total_candidates = (
             db.query(ExamAssignment)
-            .filter(ExamAssignment.exam_id.in_(own_exam_ids))
+            .filter(ExamAssignment.exam_id.in_(exam_ids))
             .distinct(ExamAssignment.student_id)
             .count()
         )
@@ -143,7 +139,7 @@ def get_examiner_stats(
         total_submissions = (
             db.query(ExamAttempt)
             .filter(
-                ExamAttempt.exam_id.in_(own_exam_ids),
+                ExamAttempt.exam_id.in_(exam_ids),
                 ExamAttempt.status.in_(["submitted", "auto_submitted"]),
             )
             .count()
@@ -152,7 +148,7 @@ def get_examiner_stats(
         results = (
             db.query(Result)
             .join(ExamAttempt, Result.attempt_id == ExamAttempt.id)
-            .filter(ExamAttempt.exam_id.in_(own_exam_ids))
+            .filter(ExamAttempt.exam_id.in_(exam_ids))
             .all()
         )
         if results:
@@ -203,10 +199,10 @@ def get_examiner_stats(
 
     # Recent candidate activity - from actual exam attempts and submissions
     recent_activity = []
-    if own_exam_ids:
+    if exam_ids:
         recent_attempts = (
             db.query(ExamAttempt)
-            .filter(ExamAttempt.exam_id.in_(own_exam_ids))
+            .filter(ExamAttempt.exam_id.in_(exam_ids))
             .order_by(ExamAttempt.updated_at.desc())
             .limit(5)
             .all()
@@ -278,8 +274,6 @@ def list_my_exams(
     current_user: User = Depends(get_current_active_user),
 ) -> Dict[str, Any]:
     query = db.query(Exam)
-    if not _is_admin_user(current_user):
-        query = query.filter(Exam.created_by == current_user.id)
 
     if status:
         stat_lower = status.lower()
@@ -299,6 +293,7 @@ def list_my_exams(
     offset = (page - 1) * page_size
     exams = query.order_by(Exam.created_at.desc()).offset(offset).limit(page_size).all()
 
+    creators = dict(db.query(User.id, User.full_name).filter(User.id.in_({e.created_by for e in exams})).all())
     items = []
     for e in exams:
         q_count = db.query(ExamQuestion).filter(ExamQuestion.exam_id == e.id).count()
@@ -313,6 +308,8 @@ def list_my_exams(
             "category": "Aptitude, Reasoning & Technical",
             "exam_type": "Mixed Evaluation",
             "status": e.status,
+            "created_by_name": creators.get(e.created_by),
+            "can_manage": exam_service.can_manage_exam(e, current_user),
             "is_published": e.status == "published",
             "scheduled_start": iso_utc(e.scheduled_start),
             "scheduled_end": iso_utc(e.scheduled_end),
@@ -369,7 +366,7 @@ def get_exam_endpoint(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_active_user),
 ):
-    return exam_service.get_managed_exam(
+    return exam_service.get_staff_exam(
         db=db,
         exam_id=exam_id,
         current_user=current_user,
@@ -424,7 +421,7 @@ def duplicate_exam(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_active_user),
 ):
-    original = exam_service.get_managed_exam(db=db, exam_id=exam_id, current_user=current_user)
+    original = exam_service.get_staff_exam(db=db, exam_id=exam_id, current_user=current_user)
     orig_settings = original.settings
 
     cloned_exam = Exam(
@@ -598,7 +595,7 @@ def get_exam_questions_endpoint(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_active_user),
 ):
-    exam_service.get_managed_exam(db=db, exam_id=exam_id, current_user=current_user)
+    exam_service.get_staff_exam(db=db, exam_id=exam_id, current_user=current_user)
     mappings = (
         db.query(ExamQuestion)
         .options(
@@ -712,7 +709,7 @@ def list_candidates(
 ):
     # Every student is listed so they can be assigned, but assignments and
     # attempts are limited to exams the caller may see.
-    visible_exam_ids = _examiner_exam_ids(db, current_user)
+    visible_exam_ids = [row[0] for row in db.query(Exam.id).all()]
     try:
         # Query all users and filter by role property (more reliable than join)
         all_users = db.query(User).all()
@@ -782,6 +779,7 @@ def list_candidates(
                     {
                         "exam_id": a.exam_id,
                         "title": a.exam.title if a.exam else "Assessment",
+                        "can_manage": bool(a.exam) and exam_service.can_manage_exam(a.exam, current_user),
                         "assigned_at": a.assigned_at.isoformat() if a.assigned_at else None,
                     }
                     for a in assignments
@@ -844,14 +842,6 @@ def _is_admin_user(current_user: User) -> bool:
     return "admin" in roles
 
 
-def _examiner_exam_ids(db: Session, current_user: User) -> List[int]:
-    """IDs of the exams the caller may see: all for admins, own exams for examiners."""
-    q = db.query(Exam.id)
-    if not _is_admin_user(current_user):
-        q = q.filter(Exam.created_by == current_user.id)
-    return [row[0] for row in q.all()]
-
-
 def _as_naive(dt):
     if dt is None:
         return None
@@ -874,9 +864,9 @@ def get_live_monitoring(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_active_user),
 ):
-    own_exam_ids = _examiner_exam_ids(db, current_user)
+    exam_ids = [row[0] for row in db.query(Exam.id).all()]
 
-    if not own_exam_ids:
+    if not exam_ids:
         payload = {
             "active_candidates_count": 0,
             "completed_count": 0,
@@ -888,7 +878,7 @@ def get_live_monitoring(
     attempt_q = (
         db.query(ExamAttempt)
         .options(joinedload(ExamAttempt.student), joinedload(ExamAttempt.exam).joinedload(Exam.settings))
-        .filter(ExamAttempt.exam_id.in_(own_exam_ids))
+        .filter(ExamAttempt.exam_id.in_(exam_ids))
         .filter(ExamAttempt.status.in_(["in_progress", "submitted", "auto_submitted"]))
     )
     if exam_id:
@@ -991,7 +981,7 @@ def get_camera_alerts(
     current_user: User = Depends(get_current_active_user),
 ):
     attempt = db.query(ExamAttempt).filter(ExamAttempt.id == attempt_id).first()
-    if not attempt or attempt.exam_id not in _examiner_exam_ids(db, current_user):
+    if not attempt:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Exam attempt not found")
     return camera_service.list_alerts(db, attempt_id)
 
@@ -1105,9 +1095,6 @@ def get_all_results(
     if "student" in user_roles and not ("admin" in user_roles or "examiner" in user_roles):
         # Students can only see their own results
         query = query.filter(User.id == current_user.id)
-    elif "admin" not in user_roles:
-        # Examiners only see results for exams they created
-        query = query.filter(Exam.created_by == current_user.id)
     
     # Apply status filter
     if status_filter == "passed":
@@ -1205,12 +1192,6 @@ def get_performance_analysis(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_active_user),
 ):
-    # Apply role-based filtering
-    user_roles = {r.name.lower() for r in current_user.roles}
-    if current_user.role:
-        user_roles.add(current_user.role.lower())
-    is_admin = "admin" in user_roles
-
     # Build base query for results and attempts
     results_query = (
         db.query(Result, ExamAttempt, Exam)
@@ -1222,8 +1203,6 @@ def get_performance_analysis(
     # Filter by exam_id if provided
     if exam_id:
         results_query = results_query.filter(Exam.id == exam_id)
-    if not is_admin:
-        results_query = results_query.filter(Exam.created_by == current_user.id)
 
     results = results_query.all()
 
@@ -1463,9 +1442,6 @@ def get_rankings(
     if exam_id:
         query = query.filter(Exam.id == exam_id)
     
-    if "admin" not in user_roles:
-        query = query.filter(Exam.created_by == current_user.id)
-
     rankings_data = query.all()
     
     # Transform data to match frontend expectations

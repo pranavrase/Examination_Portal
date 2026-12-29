@@ -273,13 +273,6 @@ def get_leaderboard(
             detail="Students are not authorized to view the full leaderboard. Use /exams/{exam_id}/my-rank to view your rank.",
         )
 
-    if _is_examiner(current_user) and not _is_admin(current_user):
-        if exam.created_by != current_user.id:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Examiners can only view leaderboards for exams they created",
-            )
-
     # Load rankings
     rankings: List[Ranking] = (
         db.query(Ranking)

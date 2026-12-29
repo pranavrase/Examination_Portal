@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { useAuth } from '../../context/AuthContext';
 
 const UserManagementTable = ({
   users = [],
@@ -13,7 +12,6 @@ const UserManagementTable = ({
   onFilterChange,
   onRetry,
 }) => {
-  const { user: currentUser } = useAuth();
 
   const [searchTerm, setSearchTerm] = useState('');
   const [roleFilter, setRoleFilter] = useState('all');
@@ -254,7 +252,6 @@ const UserManagementTable = ({
               ) : (
                 users.map((u) => {
                   const uid = u.id || u._id;
-                  const isCurrentAdmin = currentUser?.email === u.email || currentUser?.id === uid;
                   const isActive = u.is_active !== false && u.status !== 'inactive';
 
                   return (
@@ -307,19 +304,22 @@ const UserManagementTable = ({
                             </button>
                           )}
 
-                          <button
-                            className="btn btn-outline-secondary btn-sm rounded-3 d-flex align-items-center gap-1"
-                            onClick={() => handleConfirmDeactivate(u)}
-                            disabled={isCurrentAdmin || !isActive || deactivatingUserId === uid}
-                            title={isCurrentAdmin ? 'You cannot deactivate your own active admin account' : 'Deactivate User'}
-                          >
-                            {deactivatingUserId === uid ? (
-                              <span className="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
-                            ) : (
-                              <i className="bi bi-person-x"></i>
-                            )}
-                            <span className="d-none d-xl-inline">Deactivate</span>
-                          </button>
+                          {/* Admin accounts cannot be deactivated here */}
+                          {u.role !== 'admin' && (
+                            <button
+                              className="btn btn-outline-secondary btn-sm rounded-3 d-flex align-items-center gap-1"
+                              onClick={() => handleConfirmDeactivate(u)}
+                              disabled={!isActive || deactivatingUserId === uid}
+                              title="Deactivate User"
+                            >
+                              {deactivatingUserId === uid ? (
+                                <span className="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
+                              ) : (
+                                <i className="bi bi-person-x"></i>
+                              )}
+                              <span className="d-none d-xl-inline">Deactivate</span>
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>

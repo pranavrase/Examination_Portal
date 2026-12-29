@@ -774,7 +774,7 @@ class TestAuthorization:
         res = client.get(f"/results/{att.id}", headers=headers)
         assert res.status_code == 200
 
-    def test_examiner_cannot_view_other_examiners_exam_result(self, client, db_session):
+    def test_examiner_can_view_other_examiners_exam_result(self, client, db_session):
         examiner2 = db_session.query(User).filter(User.email == "examiner2@test.com").first()
         student = db_session.query(User).filter(User.email == "student1@test.com").first()
         exam_a = db_session.query(Exam).filter(Exam.title == "Exam A").first()
@@ -784,7 +784,7 @@ class TestAuthorization:
         calculate_final_score(db_session, att.id)
 
         res = client.get(f"/results/{att.id}", headers=headers2)
-        assert res.status_code == 403
+        assert res.status_code == 200
 
     def test_admin_can_view_any_result(self, client, db_session):
         admin = db_session.query(User).filter(User.email == "admin@test.com").first()

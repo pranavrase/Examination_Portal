@@ -23,7 +23,8 @@ const CandidateManagementPanel = () => {
       console.log('Candidates API response:', candData);
       console.log('Candidates array length:', Array.isArray(candData) ? candData.length : 'Not an array');
       setCandidates(Array.isArray(candData) ? candData : []);
-      setExams(Array.isArray(examData) ? examData : examData?.items || []);
+      // Only exams this user may change can be assigned
+      setExams((Array.isArray(examData) ? examData : examData?.items || []).filter((e) => e.can_manage !== false));
     } catch (err) {
       console.error('Failed to load candidate directory:', err);
       console.error('Error response:', err.response?.data);
@@ -249,13 +250,15 @@ const CandidateManagementPanel = () => {
                           {c.assigned_exams.map((ae) => (
                             <span key={ae.exam_id} className="badge bg-light text-dark border d-flex align-items-center gap-1.5 px-2 py-1">
                               <span>{ae.title}</span>
-                              <button
-                                type="button"
-                                className="btn-close"
-                                style={{ fontSize: '0.5rem' }}
-                                onClick={() => handleUnassign(ae.exam_id, c.id)}
-                                title="Remove assignment"
-                              />
+                              {ae.can_manage && (
+                                <button
+                                  type="button"
+                                  className="btn-close"
+                                  style={{ fontSize: '0.5rem' }}
+                                  onClick={() => handleUnassign(ae.exam_id, c.id)}
+                                  title="Remove assignment"
+                                />
+                              )}
                             </span>
                           ))}
                         </div>

@@ -127,9 +127,9 @@ def test_examiner_sees_live_photo_and_alerts(client, db_session, world):
     alerts = client.get(url, headers=auth(world["owner"])).json()
     assert alerts[0]["warning_number"] == 1 and alerts[0]["photo"].endswith(PHOTO)
 
-    # Not another examiner, and not students
-    assert monitoring(client, world["other"]) == []
-    assert client.get(url, headers=auth(world["other"])).status_code == 404
+    # Other examiners too, but not students
+    assert len(monitoring(client, world["other"])) == 1
+    assert client.get(url, headers=auth(world["other"])).json() == alerts
     assert client.get(url, headers=auth(world["amy"])).status_code == 403
 
 

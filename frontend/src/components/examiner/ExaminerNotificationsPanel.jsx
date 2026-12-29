@@ -22,7 +22,7 @@ const ExaminerNotificationsPanel = () => {
         getMyExams(),
       ]);
       setNotifications(notifs || []);
-      setExams(Array.isArray(examData) ? examData : examData?.items || []);
+      setExams((Array.isArray(examData) ? examData : examData?.items || []).filter((e) => e.can_manage !== false));
     } catch (err) {
       console.error('Failed to load notifications:', err);
     } finally {

@@ -139,11 +139,11 @@ const CameraCheck = ({ examTitle, isResuming, onReady, onCancel }) => {
             <>
               <ul className="small text-white ps-3 mb-3">
                 <li>Your camera stays on until you submit. No sound is recorded.</li>
-                <li>Your examiner and the admins can see a photo of you about every 10 seconds.</li>
+                <li>Examiners and admins can see a photo of you about every 10 seconds.</li>
                 <li>
                   If your face isn't visible for 5 seconds you get a warning. The <strong>3rd warning submits your exam</strong>.
                 </li>
-                <li>A photo is saved with each warning, or if several faces are seen, and deleted after 30 days.</li>
+                <li>A photo is saved with each warning, or if several faces are seen.</li>
               </ul>
               <div className="form-check mb-3">
                 <input

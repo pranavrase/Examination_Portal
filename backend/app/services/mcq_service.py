@@ -48,6 +48,12 @@ def validate_attempt_owner(attempt: ExamAttempt, current_user: User) -> None:
         )
 
 
+def validate_attempt_viewer(attempt: ExamAttempt, current_user: User) -> None:
+    """Any examiner may read an attempt; changing one stays with validate_attempt_owner."""
+    if not _is_examiner(current_user):
+        validate_attempt_owner(attempt, current_user)
+
+
 def remaining_exam_seconds(attempt: ExamAttempt, exam: Exam, assignment: Optional[ExamAssignment]) -> int:
     """Seconds left: the exam's duration, cut short when the test window ends first."""
     now = utc_now()
@@ -393,7 +399,7 @@ def get_attempt_answers(
             detail=f"Exam attempt with ID {attempt_id} not found",
         )
 
-    validate_attempt_owner(attempt, current_user)
+    validate_attempt_viewer(attempt, current_user)
 
     answers = db.query(AttemptAnswer).filter(AttemptAnswer.attempt_id == attempt_id).all()
     items = [

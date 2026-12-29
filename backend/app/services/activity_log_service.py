@@ -2,10 +2,8 @@ from datetime import datetime, timezone
 from typing import Optional, Dict, Any, Union, List
 from fastapi import Request, HTTPException, status
 from sqlalchemy.orm import Session, joinedload
-from sqlalchemy import String, and_, cast, desc, or_
+from sqlalchemy import desc
 
-from app.models.attempt import ExamAttempt
-from app.models.exam import Exam
 from app.models.log import ActivityLog
 from app.models.user import User
 
@@ -18,25 +16,6 @@ SENSITIVE_KEYS = {
 
 def utc_now() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
-
-
-def _hide_other_examiners_exams(db: Session, query, current_user: User):
-    """Drop log entries that belong to an exam created by a different examiner."""
-    other_exams = db.query(cast(Exam.id, String)).filter(Exam.created_by != current_user.id)
-    other_attempts = (
-        db.query(cast(ExamAttempt.id, String))
-        .join(Exam, ExamAttempt.exam_id == Exam.id)
-        .filter(Exam.created_by != current_user.id)
-    )
-    return query.filter(
-        or_(
-            ActivityLog.entity_id.is_(None),
-            ActivityLog.entity_type.is_(None),
-            ActivityLog.entity_type.notin_(["exam", "exam_attempt"]),
-            and_(ActivityLog.entity_type == "exam", ActivityLog.entity_id.notin_(other_exams)),
-            and_(ActivityLog.entity_type == "exam_attempt", ActivityLog.entity_id.notin_(other_attempts)),
-        )
-    )
 
 
 def sanitize_data(data: Any) -> Any:
@@ -141,8 +120,7 @@ def get_activity_logs(
     """
     Retrieve paginated activity logs with role-based filtering.
     - Students are strictly restricted to their own logs.
-    - Examiners can access examination-related logs and assigned students.
-    - Admins have full access.
+    - Examiners and admins see all logs.
     """
     user_roles = _get_user_roles(current_user)
     is_admin = "admin" in user_roles
@@ -160,11 +138,7 @@ def get_activity_logs(
             )
         # Always scope student to their own logs
         query = query.filter(ActivityLog.user_id == current_user.id)
-    elif is_examiner:
-        query = _hide_other_examiners_exams(db, query, current_user)
-        if user_id is not None:
-            query = query.filter(ActivityLog.user_id == user_id)
-    elif is_admin:
+    elif is_admin or is_examiner:
         if user_id is not None:
             query = query.filter(ActivityLog.user_id == user_id)
     else:
@@ -239,19 +213,8 @@ def get_activity_log_by_id(
         )
 
     user_roles = _get_user_roles(current_user)
-    if "admin" in user_roles:
+    if user_roles & {"admin", "examiner"}:
         return log_entry
-
-    if "examiner" in user_roles:
-        own_view = _hide_other_examiners_exams(
-            db, db.query(ActivityLog).filter(ActivityLog.id == log_id), current_user
-        )
-        if own_view.first():
-            return log_entry
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="You can only view activity for exams you created",
-        )
 
     if "student" in user_roles:
         if log_entry.user_id != current_user.id:

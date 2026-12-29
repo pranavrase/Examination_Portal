@@ -27,6 +27,8 @@ const QuestionBankPanel = ({ exam, onBack }) => {
     removeQuestion,
   } = useExaminer();
 
+  // Every examiner can view an exam's questions; only its creator and admins can change them
+  const canManage = exam?.can_manage !== false;
   const [showModal, setShowModal] = useState(false);
   const [editingQuestion, setEditingQuestion] = useState(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
@@ -88,17 +90,19 @@ const QuestionBankPanel = ({ exam, onBack }) => {
                 {questions.length !== 1 ? 's' : ''}
               </p>
             </div>
-            <button
-              id="btn-add-question"
-              className="btn btn-primary d-flex align-items-center gap-2 rounded-3 px-4"
-              onClick={() => {
-                setEditingQuestion(null);
-                setShowModal(true);
-              }}
-            >
-              <i className="bi bi-plus-lg" />
-              Add Question
-            </button>
+            {canManage && (
+              <button
+                id="btn-add-question"
+                className="btn btn-primary d-flex align-items-center gap-2 rounded-3 px-4"
+                onClick={() => {
+                  setEditingQuestion(null);
+                  setShowModal(true);
+                }}
+              >
+                <i className="bi bi-plus-lg" />
+                Add Question
+              </button>
+            )}
           </div>
         </div>
 
@@ -132,16 +136,18 @@ const QuestionBankPanel = ({ exam, onBack }) => {
             <div className="text-center py-5 text-muted">
               <i className="bi bi-patch-question-fill display-4 d-block mb-3 opacity-30" />
               <h6 className="fw-semibold">No questions yet</h6>
-              <p className="small mb-3">Add your first question to this exam.</p>
-              <button
-                className="btn btn-primary rounded-3"
-                onClick={() => {
-                  setEditingQuestion(null);
-                  setShowModal(true);
-                }}
-              >
-                <i className="bi bi-plus me-1" /> Add Question
-              </button>
+              {canManage && <p className="small mb-3">Add your first question to this exam.</p>}
+              {canManage && (
+                <button
+                  className="btn btn-primary rounded-3"
+                  onClick={() => {
+                    setEditingQuestion(null);
+                    setShowModal(true);
+                  }}
+                >
+                  <i className="bi bi-plus me-1" /> Add Question
+                </button>
+              )}
             </div>
           ) : (
             <div className="p-4 pt-3">
@@ -181,23 +187,27 @@ const QuestionBankPanel = ({ exam, onBack }) => {
                       </div>
                     </div>
                     <div className="d-flex gap-1 flex-shrink-0">
-                      <button
-                        id={`btn-edit-question-${q.id}`}
-                        className="btn btn-sm btn-light rounded-3"
-                        title="Edit question"
-                        onClick={(e) => { e.stopPropagation(); handleEdit(q); }}
-                      >
-                        <i className="bi bi-pencil" />
-                      </button>
-                      <button
-                        id={`btn-delete-question-${q.id}`}
-                        className="btn btn-sm btn-outline-danger rounded-3"
-                        title="Delete question"
-                        onClick={(e) => { e.stopPropagation(); setConfirmDeleteId(q.id); }}
-                        disabled={actionLoading}
-                      >
-                        <i className="bi bi-trash" />
-                      </button>
+                      {canManage && (
+                        <button
+                          id={`btn-edit-question-${q.id}`}
+                          className="btn btn-sm btn-light rounded-3"
+                          title="Edit question"
+                          onClick={(e) => { e.stopPropagation(); handleEdit(q); }}
+                        >
+                          <i className="bi bi-pencil" />
+                        </button>
+                      )}
+                      {canManage && (
+                        <button
+                          id={`btn-delete-question-${q.id}`}
+                          className="btn btn-sm btn-outline-danger rounded-3"
+                          title="Delete question"
+                          onClick={(e) => { e.stopPropagation(); setConfirmDeleteId(q.id); }}
+                          disabled={actionLoading}
+                        >
+                          <i className="bi bi-trash" />
+                        </button>
+                      )}
                       <button
                         className="btn btn-sm btn-light rounded-3"
                         onClick={(e) => { e.stopPropagation(); setExpandedId(expandedId === q.id ? null : q.id); }}
