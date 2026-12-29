@@ -182,6 +182,12 @@ const StudentExamLobbyPage = () => {
             <span className={`badge ${windowState === 'ended' ? 'text-bg-danger' : windowState === 'upcoming' ? 'text-bg-warning' : 'text-bg-success'}`}>
               {windowState === 'ended' ? 'Ended' : windowState === 'upcoming' ? 'Not open yet' : 'Open now'}
             </span>
+            {exam && (
+              <span id="lobby-camera" className={`badge ${exam.settings?.camera_required ? 'text-bg-primary' : 'text-bg-secondary'}`}>
+                <i className={`bi ${exam.settings?.camera_required ? 'bi-camera-video-fill' : 'bi-camera-video-off'} me-1`}></i>
+                {exam.settings?.camera_required ? 'Camera on' : 'Camera off for this exam'}
+              </span>
+            )}
           </div>
           <div className="row g-3 mb-4">
             <div className="col-6 col-md-3">
