@@ -1,11 +1,19 @@
 from typing import Optional, List
 from sqlalchemy.orm import Session
-from sqlalchemy import or_
+from sqlalchemy import or_, select
 from fastapi import HTTPException, status
 
 from app.models.user import User
 from app.models.role import Role
 from app.models.activity import LoginSession
+from app.models.attempt import AttemptAnswer, CodingSubmission, ExamAttempt, ExecutionResult
+from app.models.camera import CameraAlert, CameraSession
+from app.models.exam import Exam, ExamAssignment
+from app.models.log import ActivityLog, TabSwitchLog
+from app.models.notification import Notification
+from app.models.question import Question
+from app.models.result import Ranking, Result
+from app.models.security import SecurityEvent
 from app.schemas.user import UserListResponse, UserResponse
 
 
@@ -131,3 +139,55 @@ def deactivate_user(db: Session, user_id: int) -> User:
     db.commit()
     db.refresh(user)
     return user
+
+
+def delete_user(db: Session, user_id: int, current_user: User) -> dict:
+    """
+    Permanently deletes a student or examiner with their own records: exam attempts, answers,
+    results, photos, notifications and activity. Exams and questions they created are kept
+    and move to the admin who deletes the account.
+    """
+    user = get_user_by_id(db, user_id)
+    if user.id == current_user.id or any(r.name == "admin" for r in user.roles):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Administrator accounts cannot be deleted"
+        )
+
+    email, role = user.email, user.role
+
+    def remove(model, condition):
+        db.query(model).filter(condition).delete(synchronize_session=False)
+
+    ranked_exams = [exam_id for (exam_id,) in db.query(Ranking.exam_id).filter(Ranking.student_id == user_id)]
+    for model in (Exam, Question):
+        db.query(model).filter(model.created_by == user_id).update(
+            {"created_by": current_user.id}, synchronize_session=False
+        )
+
+    attempts = select(ExamAttempt.id).where(ExamAttempt.student_id == user_id)
+    submissions = select(CodingSubmission.id).where(CodingSubmission.attempt_id.in_(attempts))
+    remove(ExecutionResult, ExecutionResult.submission_id.in_(submissions))
+    for model in (CodingSubmission, AttemptAnswer, Result, TabSwitchLog, CameraAlert, CameraSession):
+        remove(model, model.attempt_id.in_(attempts))
+    for model in (ExamAttempt, ExamAssignment, Ranking):
+        remove(model, model.student_id == user_id)
+    for model in (Notification, ActivityLog, LoginSession):
+        remove(model, model.user_id == user_id)
+    db.query(SecurityEvent).filter(SecurityEvent.user_id == user_id).update(
+        {"user_id": None}, synchronize_session=False
+    )
+    db.expire(user)
+    db.delete(user)
+    db.commit()
+
+    # Close the gap this student leaves in the leaderboards
+    from app.services.activity_log_service import log_activity
+    from app.services.ranking_service import compute_rankings_for_exam
+    for exam_id in ranked_exams:
+        compute_rankings_for_exam(exam_id, db)
+    log_activity(
+        db=db, action="system", user_id=current_user.id, entity_type="user", entity_id=user_id,
+        description=f"Deleted {role} account {email}",
+    )
+    return {"message": f"Account '{email}' deleted"}

@@ -2,9 +2,10 @@ from datetime import datetime, timezone
 from typing import Optional, Dict, Any, Union, List
 from fastapi import Request, HTTPException, status
 from sqlalchemy.orm import Session, joinedload
-from sqlalchemy import desc
+from sqlalchemy import and_, desc, or_
 
 from app.models.log import ActivityLog
+from app.models.role import Role
 from app.models.user import User
 
 
@@ -105,6 +106,17 @@ def _get_user_roles(user: User) -> set[str]:
     return roles
 
 
+def _visible_to_examiners():
+    """
+    Everything done by people who are not admins, plus exam events the system made itself.
+    Account events with no known user are left out, since they may belong to an admin.
+    """
+    return or_(
+        ActivityLog.user.has(~User.roles.any(Role.name == "admin")),
+        and_(ActivityLog.user_id.is_(None), ActivityLog.entity_type.in_(["exam", "exam_attempt"])),
+    )
+
+
 def get_activity_logs(
     db: Session,
     current_user: User,
@@ -120,7 +132,8 @@ def get_activity_logs(
     """
     Retrieve paginated activity logs with role-based filtering.
     - Students are strictly restricted to their own logs.
-    - Examiners and admins see all logs.
+    - Examiners see all logs except those of admins.
+    - Admins see all logs.
     """
     user_roles = _get_user_roles(current_user)
     is_admin = "admin" in user_roles
@@ -139,6 +152,8 @@ def get_activity_logs(
         # Always scope student to their own logs
         query = query.filter(ActivityLog.user_id == current_user.id)
     elif is_admin or is_examiner:
+        if is_examiner:
+            query = query.filter(_visible_to_examiners())
         if user_id is not None:
             query = query.filter(ActivityLog.user_id == user_id)
     else:
@@ -213,7 +228,15 @@ def get_activity_log_by_id(
         )
 
     user_roles = _get_user_roles(current_user)
-    if user_roles & {"admin", "examiner"}:
+    if "admin" in user_roles:
+        return log_entry
+
+    if "examiner" in user_roles:
+        if not db.query(ActivityLog.id).filter(ActivityLog.id == log_id, _visible_to_examiners()).first():
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Only admins can view this activity log",
+            )
         return log_entry
 
     if "student" in user_roles:

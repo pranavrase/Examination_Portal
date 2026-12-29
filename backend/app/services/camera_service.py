@@ -6,7 +6,7 @@ in memory only; photos are stored in the database just for warnings and alerts.
 """
 import base64
 import binascii
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Dict, List, NamedTuple, Optional
 
 from fastapi import HTTPException, status
@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.models.attempt import ExamAttempt
 from app.models.camera import CameraAlert, CameraSession, utc_now
+from app.models.exam import Exam
 from app.models.user import User
 
 WARNING_KINDS = {"no_face", "camera_off"}
@@ -189,3 +190,81 @@ def purge_old_photos(db: Session) -> int:
     ).delete(synchronize_session=False)
     db.commit()
     return deleted
+
+
+def _naive_utc(value: datetime) -> datetime:
+    return value.astimezone(timezone.utc).replace(tzinfo=None) if value.tzinfo else value
+
+
+def _filter_photos(query, student_id=None, exam_id=None, from_date=None, to_date=None):
+    """Narrow a CameraAlert query that is joined to ExamAttempt."""
+    if student_id is not None:
+        query = query.filter(ExamAttempt.student_id == student_id)
+    if exam_id is not None:
+        query = query.filter(ExamAttempt.exam_id == exam_id)
+    if from_date is not None:
+        query = query.filter(CameraAlert.created_at >= _naive_utc(from_date))
+    if to_date is not None:
+        query = query.filter(CameraAlert.created_at < _naive_utc(to_date))
+    return query
+
+
+def list_photos(db: Session, page: int = 1, page_size: int = 12, **filters) -> dict:
+    """Saved exam photos of all students, newest first, with the students and exams that have any."""
+    base = (
+        db.query(CameraAlert, User, Exam)
+        .join(ExamAttempt, CameraAlert.attempt_id == ExamAttempt.id)
+        .join(User, ExamAttempt.student_id == User.id)
+        .join(Exam, ExamAttempt.exam_id == Exam.id)
+    )
+    matching = _filter_photos(base, **filters)
+    rows = (
+        matching.order_by(CameraAlert.created_at.desc(), CameraAlert.id.desc())
+        .offset((page - 1) * page_size).limit(page_size).all()
+    )
+    students = base.with_entities(User.id, User.full_name, User.email).distinct().all()
+    exams = base.with_entities(Exam.id, Exam.title).distinct().all()
+    return {
+        "items": [{
+            "id": alert.id,
+            "student_name": user.full_name or user.email,
+            "exam_title": exam.title,
+            "kind": alert.kind,
+            "created_at": alert.created_at.isoformat() + "Z",
+            "photo": _data_url(alert.photo),
+        } for alert, user, exam in rows],
+        "total": matching.count(),
+        "page": page,
+        "page_size": page_size,
+        "students": sorted(
+            ({"id": s.id, "name": s.full_name or s.email, "email": s.email} for s in students),
+            key=lambda s: s["name"].lower(),
+        ),
+        "exams": sorted(({"id": e.id, "title": e.title} for e in exams), key=lambda e: e["title"].lower()),
+    }
+
+
+def delete_photos(db: Session, current_user: User, ids: Optional[List[int]] = None, **filters) -> int:
+    """Delete the chosen photos, or all that match the filters. The warning count of the attempt stays."""
+    if ids is None and all(value is None for value in filters.values()):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Choose a candidate, an exam, a date or single photos to delete",
+        )
+    query = _filter_photos(
+        db.query(CameraAlert.id).join(ExamAttempt, CameraAlert.attempt_id == ExamAttempt.id), **filters
+    )
+    if ids is not None:
+        query = query.filter(CameraAlert.id.in_(ids))
+    found = [alert_id for (alert_id,) in query]
+    db.query(CameraAlert).filter(CameraAlert.id.in_(found)).delete(synchronize_session=False)
+    db.commit()
+
+    if found:
+        from app.services.activity_log_service import log_activity
+        log_activity(
+            db=db, action="system", user_id=current_user.id, entity_type="camera_photo",
+            description=f"Deleted {len(found)} exam photo{'' if len(found) == 1 else 's'}",
+            metadata={"ids": ids, **{k: str(v) for k, v in filters.items() if v is not None}},
+        )
+    return len(found)

@@ -30,6 +30,7 @@ import RankingLeaderboardPage from '../pages/results/RankingLeaderboardPage';
 import TopicWiseReportPage from '../pages/reports/TopicWiseReportPage';
 import CandidateWiseReportPage from '../pages/reports/CandidateWiseReportPage';
 import ActivityMonitoringPage from '../pages/admin/ActivityMonitoringPage';
+import ExamPhotosPage from '../pages/admin/ExamPhotosPage';
 
 import NotFoundPage from '../pages/NotFoundPage';
 
@@ -48,6 +49,16 @@ const AppRoutes = () => {
       </Route>
 
       {/* ── 1. ADMIN EXCLUSIVE ROUTES ────────────────────────────────────── */}
+      <Route
+        path="/admin/exam-photos"
+        element={
+          <ProtectedRoute allowedRoles={['admin']}>
+            <AppLayout>
+              <ExamPhotosPage />
+            </AppLayout>
+          </ProtectedRoute>
+        }
+      />
       <Route
         path="/admin/*"
         element={
@@ -389,7 +400,7 @@ const AppRoutes = () => {
       <Route
         path="/activity-monitoring"
         element={
-          <ProtectedRoute allowedRoles={['examiner', 'admin']}>
+          <ProtectedRoute allowedRoles={['admin']}>
             <AppLayout>
               <ActivityMonitoringPage />
             </AppLayout>

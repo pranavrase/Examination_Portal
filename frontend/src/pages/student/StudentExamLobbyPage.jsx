@@ -142,7 +142,7 @@ const StudentExamLobbyPage = () => {
         {/* Header banner */}
         <div className="card-header bg-dark text-white p-4 p-md-5 border-bottom border-secondary border-opacity-25" style={{ background: 'linear-gradient(135deg, #0b0f19 0%, #1e1b4b 50%, #172554 100%)' }}>
           <div className="d-flex flex-wrap align-items-center gap-2 mb-2">
-            <span className="badge bg-primary bg-opacity-25 text-primary-emphasis border border-primary border-opacity-50 text-uppercase tracking-wider">
+            <span className="badge bg-primary bg-opacity-25 text-white border border-primary border-opacity-50 text-uppercase tracking-wider">
               Assessment Lobby
             </span>
             {isCompleted ? (
@@ -151,7 +151,7 @@ const StudentExamLobbyPage = () => {
               </span>
             ) : (
               <>
-                <span className="badge bg-success bg-opacity-25 text-success border border-success border-opacity-50">
+                <span className="badge bg-success bg-opacity-25 text-white border border-success border-opacity-50">
                   <i className="bi bi-shield-lock-fill me-1"></i> Secure Environment
                 </span>
                 <span className="badge bg-info bg-opacity-25 text-info border border-info border-opacity-50">
@@ -274,7 +274,7 @@ const StudentExamLobbyPage = () => {
                 You have already completed and finalized this examination. Re-entry, retaking, or restarting is permanently locked. You can view your performance, evaluated answers, and detailed scorecard below.
               </p>
               <div className="d-flex flex-wrap justify-content-center gap-2 mb-4">
-                <span className="badge bg-success bg-opacity-25 text-success border border-success border-opacity-50 px-3 py-2 rounded-pill small">
+                <span className="badge bg-success bg-opacity-25 text-white border border-success border-opacity-50 px-3 py-2 rounded-pill small">
                   Status: {effectiveAttemptStatus === 'auto_submitted' ? 'Auto-Submitted (Timer / Security)' : 'Submitted & Finalized'}
                 </span>
                 {effectiveAttemptId && (

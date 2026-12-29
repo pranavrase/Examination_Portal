@@ -70,11 +70,30 @@ export const createExaminer = async (data) => {
 };
 
 /**
- * Delete an existing examiner account (Admin only).
- * @param {number} userId - Examiner user ID
- * @returns {Promise<Object>}
+ * Permanently delete a student or examiner account with their records (Admin only).
+ * Exams and questions an examiner created are kept and move to the current admin.
+ * @param {number} userId
  */
-export const deleteExaminer = async (userId) => {
-  const response = await axiosInstance.delete(`/admin/examiners/${userId}`);
+export const deleteUser = async (userId) => {
+  const response = await axiosInstance.delete(`/admin/users/${userId}`);
+  return response.data;
+};
+
+/**
+ * Saved exam photos, with the candidates and exams that have any (Admin only).
+ * @param {Object} params - { student_id, exam_id, from_date, to_date, page, page_size }
+ */
+export const getExamPhotos = async (params = {}) => {
+  const response = await axiosInstance.get('/admin/camera-photos', { params });
+  return response.data;
+};
+
+/**
+ * Delete saved exam photos (Admin only).
+ * @param {Object} body - { ids } or { student_id, exam_id, from_date, to_date }
+ * @returns {Promise<{ deleted: number }>}
+ */
+export const deleteExamPhotos = async (body) => {
+  const response = await axiosInstance.post('/admin/camera-photos/delete', body);
   return response.data;
 };

@@ -341,16 +341,18 @@ def refresh_user_token(db: Session, refresh_token: str) -> TokenResponse:
     )
 
 
-def logout_user(db: Session, refresh_token: str) -> MessageResponse:
+def logout_user(db: Session, refresh_token: str) -> Optional[User]:
     """
     Revokes the refresh token and marks the LoginSession as inactive.
+    Returns the user who logged out, or None when the token is not valid.
     """
     try:
         payload = verify_token(refresh_token, expected_type="refresh")
         refresh_jti = payload.get("jti")
     except HTTPException:
-        return MessageResponse(message="Successfully logged out")
+        return None
 
+    login_session = None
     if refresh_jti:
         login_session = db.query(LoginSession).filter(
             LoginSession.refresh_jti == refresh_jti
@@ -361,7 +363,7 @@ def logout_user(db: Session, refresh_token: str) -> MessageResponse:
             login_session.logout_at = get_utc_now()
             db.commit()
 
-    return MessageResponse(message="Successfully logged out")
+    return login_session.user if login_session else None
 
 
 def forgot_password_service(db: Session, email: str) -> MessageResponse:

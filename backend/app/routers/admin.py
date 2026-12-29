@@ -1,4 +1,7 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from datetime import datetime
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy.orm import Session
 
@@ -6,9 +9,8 @@ from app.core.dependencies import get_db, require_role, get_current_active_user
 from app.core.security import hash_password
 from app.models.user import User
 from app.models.role import Role
-from app.models.exam import Exam
-from app.models.question import Question
 from app.schemas.user import UserResponse
+from app.services import camera_service, user_service
 
 
 router = APIRouter(
@@ -75,62 +77,43 @@ def create_examiner(
 
 
 @router.delete(
-    "/examiners/{user_id}",
+    "/users/{user_id}",
     status_code=status.HTTP_200_OK,
-    summary="Delete an Examiner account (Admin only)"
+    summary="Permanently delete a student or examiner account (Admin only)"
 )
-def delete_examiner(
+def delete_user(
     user_id: int,
     current_user: User = Depends(get_current_active_user),
     db: Session = Depends(get_db)
 ):
-    """
-    Deletes an existing examiner account.
-    - Restricted to Admin role only.
-    - Prevents admins from deleting their own account.
-    - Prevents deleting admin accounts.
-    - Checks for referenced authored exams and questions to prevent foreign key errors.
-    """
-    # Prevent self-deletion
-    if current_user.id == user_id:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Administrators cannot delete their own account"
-        )
+    return user_service.delete_user(db=db, user_id=user_id, current_user=current_user)
 
-    target_user = db.query(User).filter(User.id == user_id).first()
-    if not target_user:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"User with ID {user_id} not found"
-        )
 
-    # Protect administrator accounts from deletion
-    if target_user.email == "examinationportal26@gmail.com" or any(r.name == "admin" for r in target_user.roles):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Administrator accounts cannot be deleted"
-        )
+class PhotoFilter(BaseModel):
+    student_id: Optional[int] = None
+    exam_id: Optional[int] = None
+    from_date: Optional[datetime] = Field(None, description="Photos taken at or after this time")
+    to_date: Optional[datetime] = Field(None, description="Photos taken before this time")
 
-    # Ensure target user is indeed an examiner
-    is_examiner = any(r.name == "examiner" for r in target_user.roles) or target_user.role == "examiner"
-    if not is_examiner:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Target user is not an examiner"
-        )
 
-    # Check for foreign key constraints on authored exams / questions
-    has_exams = db.query(Exam).filter(Exam.created_by == user_id).first() is not None
-    has_questions = db.query(Question).filter(Question.created_by == user_id).first() is not None
-    if has_exams or has_questions:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Cannot delete examiner account because they have authored exams or questions. Deactivate the account instead."
-        )
+class PhotoDeleteRequest(PhotoFilter):
+    ids: Optional[list[int]] = Field(None, max_length=500, description="Only these photos")
 
-    deleted_email = target_user.email
-    db.delete(target_user)
-    db.commit()
 
-    return {"message": f"Examiner account '{deleted_email}' deleted successfully"}
+@router.get("/camera-photos", summary="Saved exam photos (Admin only)")
+def list_camera_photos(
+    filters: PhotoFilter = Depends(),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(12, ge=1, le=50),
+    db: Session = Depends(get_db)
+):
+    return camera_service.list_photos(db=db, page=page, page_size=page_size, **filters.model_dump())
+
+
+@router.post("/camera-photos/delete", summary="Delete saved exam photos (Admin only)")
+def delete_camera_photos(
+    payload: PhotoDeleteRequest,
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db)
+):
+    return {"deleted": camera_service.delete_photos(db=db, current_user=current_user, **payload.model_dump())}

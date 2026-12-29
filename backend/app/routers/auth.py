@@ -90,10 +90,11 @@ def login(
     try:
         user = authenticate_user(db=db, email=credentials.email, password=credentials.password)
     except HTTPException as e:
+        account = db.query(User.id).filter(User.email == credentials.email.lower().strip()).first()
         log_activity(
             db=db,
             action="login_failed",
-            user_id=None,
+            user_id=account.id if account else None,
             entity_type="user",
             description=f"Failed login attempt for email {credentials.email}",
             ip_address=ip_address,
@@ -163,14 +164,17 @@ def logout(
     """
     Revoke refresh token session and set status to inactive.
     """
-    res = logout_user(db=db, refresh_token=req.refresh_token)
-    log_activity(
-        db=db,
-        action="logout",
-        entity_type="user",
-        description="User logged out and revoked refresh token",
-    )
-    return res
+    user = logout_user(db=db, refresh_token=req.refresh_token)
+    if user:
+        log_activity(
+            db=db,
+            action="logout",
+            user_id=user.id,
+            entity_type="user",
+            entity_id=str(user.id),
+            description=f"User {user.email} logged out",
+        )
+    return MessageResponse(message="Successfully logged out")
 
 
 @router.post(

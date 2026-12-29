@@ -7,7 +7,7 @@ const UserManagementTable = ({
   onOpenRoleModal,
   onDeactivateUser,
   onOpenCreateExaminer,
-  onDeleteExaminer,
+  onDeleteUser,
   onSearchChange,
   onFilterChange,
   onRetry,
@@ -17,7 +17,7 @@ const UserManagementTable = ({
   const [roleFilter, setRoleFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
   const [deactivatingUserId, setDeactivatingUserId] = useState(null);
-  const [deletingExaminerId, setDeletingExaminerId] = useState(null);
+  const [deletingUserId, setDeletingUserId] = useState(null);
 
   // Prevent initial mount from triggering redundant search request
   const isInitialMount = useRef(true);
@@ -61,13 +61,15 @@ const UserManagementTable = ({
     }
   };
 
-  const handleConfirmDeleteExaminer = (examinerUser) => {
-    const confirmMsg = `Are you sure you want to permanently delete examiner account "${examinerUser.full_name || examinerUser.email}"? This action cannot be undone.`;
+  const handleConfirmDelete = (target) => {
+    const consequence = target.role === 'examiner'
+      ? 'Their exams and questions are kept and move to your account.'
+      : 'Their exam attempts, results and photos are deleted too.';
+    const confirmMsg = `Permanently delete ${target.full_name || target.email} (${target.email})? ${consequence} This cannot be undone.`;
     if (window.confirm(confirmMsg)) {
-      setDeletingExaminerId(examinerUser.id || examinerUser._id);
-      onDeleteExaminer(examinerUser.id || examinerUser._id).finally(() => {
-        setDeletingExaminerId(null);
-      });
+      setDeletingUserId(target.id);
+      // A failure is shown by the dashboard
+      onDeleteUser(target.id).catch(() => {}).finally(() => setDeletingUserId(null));
     }
   };
 
@@ -287,15 +289,15 @@ const UserManagementTable = ({
                             <span className="d-none d-xl-inline">Role</span>
                           </button>
 
-                          {/* Delete Examiner button (Admin only, Examiner accounts only) */}
-                          {u.role === 'examiner' && onDeleteExaminer && (
+                          {/* Admin accounts cannot be deleted */}
+                          {u.role !== 'admin' && (
                             <button
                               className="btn btn-outline-danger btn-sm rounded-3 d-flex align-items-center gap-1"
-                              onClick={() => handleConfirmDeleteExaminer(u)}
-                              disabled={deletingExaminerId === uid}
-                              title="Permanently Delete Examiner Account"
+                              onClick={() => handleConfirmDelete(u)}
+                              disabled={deletingUserId === uid}
+                              title="Permanently delete this account"
                             >
-                              {deletingExaminerId === uid ? (
+                              {deletingUserId === uid ? (
                                 <span className="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
                               ) : (
                                 <i className="bi bi-trash"></i>

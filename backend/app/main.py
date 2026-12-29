@@ -27,7 +27,7 @@ from app.models import password_reset_otp as password_reset_otp_model
 from app.models import signup_otp as signup_otp_model
 from app.models import camera as camera_model
 
-from app.db.migrations import add_missing_columns
+from app.db.migrations import add_missing_columns, name_old_logouts
 from app.services.camera_service import purge_old_photos
 from app.services.role_service import seed_default_roles, seed_admin_account
 
@@ -49,6 +49,7 @@ add_missing_columns(engine)
 with SessionLocal() as db_session:
     seed_default_roles(db_session)
     seed_admin_account(db_session)
+    name_old_logouts(db_session)
 
 # Background task loop for auto-submitting expired attempts
 async def _expiry_scheduler_worker():

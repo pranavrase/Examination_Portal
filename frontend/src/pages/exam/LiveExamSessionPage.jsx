@@ -1236,7 +1236,7 @@ const LiveExamSessionPage = () => {
                 <button type="button" className="btn-close btn-close-white" onClick={() => setShowSubmitModal(false)}></button>
               </div>
               <div className="modal-body p-4">
-                <p className="text-secondary small mb-3">
+                <p className="text-white-50 small mb-3">
                   Please review your question completion status before submitting. Once submitted, you will not be able to modify any responses.
                 </p>
 
@@ -1244,25 +1244,25 @@ const LiveExamSessionPage = () => {
                   <div className="col-3">
                     <div className="p-2.5 bg-success bg-opacity-10 border border-success border-opacity-25 rounded-3">
                       <div className="fs-4 fw-bold text-success">{stats.answered}</div>
-                      <div className="text-secondary small" style={{ fontSize: '0.75rem' }}>Answered</div>
+                      <div className="text-white-50 small" style={{ fontSize: '0.75rem' }}>Answered</div>
                     </div>
                   </div>
                   <div className="col-3">
                     <div className="p-2.5 bg-warning bg-opacity-10 border border-warning border-opacity-25 rounded-3">
                       <div className="fs-4 fw-bold text-warning">{stats.visited}</div>
-                      <div className="text-secondary small" style={{ fontSize: '0.75rem' }}>Visited</div>
+                      <div className="text-white-50 small" style={{ fontSize: '0.75rem' }}>Visited</div>
                     </div>
                   </div>
                   <div className="col-3">
                     <div className="p-2.5 bg-secondary bg-opacity-10 border border-secondary border-opacity-25 rounded-3">
-                      <div className="fs-4 fw-bold text-secondary">{stats.unanswered}</div>
-                      <div className="text-secondary small" style={{ fontSize: '0.75rem' }}>Unanswered</div>
+                      <div className="fs-4 fw-bold text-white">{stats.unanswered}</div>
+                      <div className="text-white-50 small" style={{ fontSize: '0.75rem' }}>Unanswered</div>
                     </div>
                   </div>
                   <div className="col-3">
-                    <div className="p-2.5 bg-indigo bg-opacity-10 border border-indigo border-opacity-25 rounded-3">
-                      <div className="fs-4 fw-bold" style={{ color: '#8B5CF6', zIndex: 1, position: 'relative' }}>{stats.review}</div>
-                      <div className="text-secondary small" style={{ fontSize: '0.75rem' }}>Review</div>
+                    <div className="p-2.5 bg-indigo bg-opacity-10 border border-primary border-opacity-50 rounded-3">
+                      <div className="fs-4 fw-bold" style={{ color: '#a78bfa' }}>{stats.review}</div>
+                      <div className="text-white-50 small" style={{ fontSize: '0.75rem' }}>Review</div>
                     </div>
                   </div>
                 </div>
@@ -1275,7 +1275,7 @@ const LiveExamSessionPage = () => {
                 )}
               </div>
               <div className="modal-footer border-top border-secondary border-opacity-25">
-                <button type="button" className="btn btn-outline-secondary btn-sm" onClick={() => setShowSubmitModal(false)}>
+                <button type="button" className="btn btn-outline-light btn-sm" onClick={() => setShowSubmitModal(false)}>
                   Continue Exam
                 </button>
                 <button

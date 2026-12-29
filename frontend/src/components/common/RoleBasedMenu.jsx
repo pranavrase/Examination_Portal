@@ -69,6 +69,20 @@ const RoleBasedMenu = ({ onItemClick, isCollapsed = false }) => {
                 {!isCollapsed && <span>System Activity Logs</span>}
               </NavLink>
             </li>
+            <li className="nav-item">
+              <NavLink
+                to="/admin/exam-photos"
+                className={({ isActive }) =>
+                  `nav-link d-flex ${isCollapsed ? 'justify-content-center' : 'align-items-center gap-3'} ${isCollapsed ? 'px-1' : 'px-3'} py-2 rounded-3 text-white transition-all ${
+                    isActive ? 'active bg-danger text-white fw-semibold shadow-sm' : 'opacity-75 hover-opacity-100'
+                  }`
+                }
+                onClick={handleClick}
+              >
+                <i className={`bi bi-images ${isCollapsed ? 'fs-4' : 'fs-5'}`} />
+                {!isCollapsed && <span>Exam Photos</span>}
+              </NavLink>
+            </li>
           </ul>
         </div>
       )}

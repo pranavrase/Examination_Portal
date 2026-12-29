@@ -470,21 +470,21 @@ h1, h2, h3, h4, h5, h6, .brand-title, .modal-title, .navbar-brand {
 
 /* Custom background color utility tints */
 .bg-indigo {
-  background-color: #6366f1 !important;
+  background-color: rgba(99, 102, 241, var(--bs-bg-opacity, 1)) !important;
 }
 .text-indigo {
   color: #6366f1 !important;
 }
 
 .bg-teal {
-  background-color: #14b8a6 !important;
+  background-color: rgba(20, 184, 166, var(--bs-bg-opacity, 1)) !important;
 }
 .text-teal {
   color: #14b8a6 !important;
 }
 
 .bg-purple {
-  background-color: #a855f7 !important;
+  background-color: rgba(168, 85, 247, var(--bs-bg-opacity, 1)) !important;
 }
 .text-purple {
   color: #a855f7 !important;

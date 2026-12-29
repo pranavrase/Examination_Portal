@@ -1014,15 +1014,11 @@ def get_examiner_activity_logs(
     # Transform the data to match the expected frontend format
     transformed_logs = []
     for log in result["items"]:
-        # Get candidate name from user relationship
-        candidate_name = None
-        if log.user:
-            candidate_name = log.user.full_name or log.user.email
-        
         transformed_logs.append({
             "id": log.id,
-            "timestamp": log.occurred_at.isoformat() if log.occurred_at else log.created_at.isoformat(),
-            "candidate_name": candidate_name or "Unknown",
+            "timestamp": (log.occurred_at or log.created_at).isoformat() + "Z",
+            "candidate_name": log.user_name or ("Unknown" if log.entity_type == "user" else "System"),
+            "role": log.user_role,
             "action_type": log.action_type,
             "description": log.description or "",
             "metadata": log.metadata_json,
@@ -1528,7 +1524,7 @@ def get_notifications(
             "title": n.title,
             "message": n.message,
             "type": raw_type,
-            "sent_at": n.created_at.strftime("%b %d, %Y %H:%M") if n.created_at else "Recently",
+            "sent_at": n.created_at.isoformat() + "Z" if n.created_at else None,
             "recipients_count": 1,
         }
         seen_broadcasts[key] = len(formatted_notifications)

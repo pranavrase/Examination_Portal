@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { getExaminerNotifications, sendExaminerNotification, getMyExams } from '../../api/examinerApi';
+import { getExaminerNotifications, sendExaminerNotification } from '../../api/examinerApi';
+import { formatDateTime } from '../../utils/examWindow';
 
 const ExaminerNotificationsPanel = () => {
   const [notifications, setNotifications] = useState([]);
-  const [exams, setExams] = useState([]);
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
   const [toast, setToast] = useState(null);
@@ -12,17 +12,11 @@ const ExaminerNotificationsPanel = () => {
   const [title, setTitle] = useState('');
   const [message, setMessage] = useState('');
   const [type, setType] = useState('announcement');
-  const [targetExamId, setTargetExamId] = useState('');
 
   const fetchData = async () => {
     try {
       setLoading(true);
-      const [notifs, examData] = await Promise.all([
-        getExaminerNotifications(),
-        getMyExams(),
-      ]);
-      setNotifications(notifs || []);
-      setExams((Array.isArray(examData) ? examData : examData?.items || []).filter((e) => e.can_manage !== false));
+      setNotifications((await getExaminerNotifications()) || []);
     } catch (err) {
       console.error('Failed to load notifications:', err);
     } finally {
@@ -43,7 +37,6 @@ const ExaminerNotificationsPanel = () => {
         title,
         message,
         type,
-        target_exam_id: targetExamId ? parseInt(targetExamId) : null,
       });
       setToast({ type: 'success', text: 'Announcement broadcast successfully!' });
       setTitle('');
@@ -126,24 +119,6 @@ const ExaminerNotificationsPanel = () => {
 
             <div>
               <label className="form-label small fw-semibold text-muted text-uppercase mb-1">
-                Target Examination (Optional)
-              </label>
-              <select
-                className="form-select rounded-3"
-                value={targetExamId}
-                onChange={(e) => setTargetExamId(e.target.value)}
-              >
-                <option value="">-- All Registered Candidates --</option>
-                {exams.map((ex) => (
-                  <option key={ex.id} value={ex.id}>
-                    {ex.title}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="form-label small fw-semibold text-muted text-uppercase mb-1">
                 Message Content <span className="text-danger">*</span>
               </label>
               <textarea
@@ -213,7 +188,7 @@ const ExaminerNotificationsPanel = () => {
                       {getTypeBadge(n.type)}
                       <h6 className="fw-bold text-dark mb-0">{n.title}</h6>
                     </div>
-                    <span className="text-muted small font-monospace">{n.sent_at}</span>
+                    <span className="text-muted small font-monospace">{n.sent_at ? formatDateTime(n.sent_at) : 'Recently'}</span>
                   </div>
                   <p className="text-muted small mb-1">{n.message}</p>
                   <div className="text-secondary small d-flex align-items-center gap-1">
