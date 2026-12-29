@@ -296,6 +296,7 @@ def list_my_exams(
     creators = dict(db.query(User.id, User.full_name).filter(User.id.in_({e.created_by for e in exams})).all())
     items = []
     for e in exams:
+        exam_service._extract_instructions(e)
         q_count = db.query(ExamQuestion).filter(ExamQuestion.exam_id == e.id).count()
         candidates_assigned = db.query(ExamAssignment).filter(ExamAssignment.exam_id == e.id).count()
         submissions_count = db.query(ExamAttempt).filter(ExamAttempt.exam_id == e.id, ExamAttempt.status.in_(["submitted", "auto_submitted"])).count()
@@ -305,6 +306,7 @@ def list_my_exams(
             "id": e.id,
             "title": e.title,
             "description": e.description or "",
+            "instructions": e.instructions,
             "category": "Aptitude, Reasoning & Technical",
             "exam_type": "Mixed Evaluation",
             "status": e.status,

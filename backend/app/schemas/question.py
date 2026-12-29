@@ -356,6 +356,9 @@ class QuestionResponse(BaseModel):
     coding_details: Optional[CodingQuestionResponse] = None
     created_at: datetime
     updated_at: datetime
+    # Filled in lists: why a question can't be deleted
+    exam_titles: List[str] = []
+    has_answers: bool = False
 
     model_config = ConfigDict(from_attributes=True)
 

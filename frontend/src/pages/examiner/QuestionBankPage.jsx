@@ -10,11 +10,19 @@ import {
   createQuestion,
   updateQuestion,
   deleteQuestion,
+  deleteQuestions,
   importQuestions,
 } from '../../api/questionApi';
+import { useAuth } from '../../context/AuthContext';
+import { getApiError } from '../../utils/apiError';
 
 const QuestionBankPage = () => {
+  const { role } = useAuth();
+  const isAdmin = role?.toLowerCase() === 'admin';
   const [questions, setQuestions] = useState([]);
+  const [total, setTotal] = useState(0);
+  // Admins can tick questions, also across pages, and delete them together
+  const [selectedIds, setSelectedIds] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
 
@@ -70,6 +78,7 @@ const QuestionBankPage = () => {
         const items = res.items || res.questions || res.data || [];
         setQuestions(items);
         const total = res.total || 0;
+        setTotal(total);
         const pageSize = res.page_size || pagination.page_size || 15;
         const totalPages = total > 0 ? Math.ceil(total / pageSize) : 1;
         setPagination((prev) => ({
@@ -84,7 +93,7 @@ const QuestionBankPage = () => {
     } finally {
       setLoading(false);
     }
-  }, [filters, pagination.page, pagination.limit]);
+  }, [filters, pagination.page, pagination.page_size]);
 
   useEffect(() => {
     fetchQuestionBank();
@@ -92,10 +101,12 @@ const QuestionBankPage = () => {
 
   const handleFilterChange = (newFilters) => {
     setFilters((prev) => ({ ...prev, ...newFilters }));
+    setSelectedIds([]);
     setPagination((prev) => ({ ...prev, page: 1 }));
   };
 
   const handleResetFilters = () => {
+    setSelectedIds([]);
     setFilters({
       category: '',
       topic: '',
@@ -108,6 +119,28 @@ const QuestionBankPage = () => {
 
   const handlePageChange = (newPage) => {
     setPagination((prev) => ({ ...prev, page: newPage }));
+  };
+
+  const handlePageSizeChange = (size) => {
+    setPagination((prev) => ({ ...prev, page: 1, page_size: size }));
+  };
+
+  const handleDeleteSelected = async () => {
+    const count = selectedIds.length;
+    if (!window.confirm(`Permanently delete ${count} question${count === 1 ? '' : 's'} from the database? This cannot be undone.`)) return;
+    try {
+      setDeleting(true);
+      const { deleted, skipped } = await deleteQuestions(selectedIds);
+      const kept = skipped.length ? ` ${skipped.length} kept, because they are used in an exam or already answered.` : '';
+      showToast(`${deleted} question${deleted === 1 ? '' : 's'} deleted.${kept}`);
+      setSelectedIds([]);
+      if (pagination.page === 1) await fetchQuestionBank();
+      else handlePageChange(1);
+    } catch (err) {
+      showToast(getApiError(err, 'The questions could not be deleted.'), 'danger');
+    } finally {
+      setDeleting(false);
+    }
   };
 
   // ── Open Create Modals ────────────────────────────────────────────────────────
@@ -152,6 +185,8 @@ const QuestionBankPage = () => {
       await deleteQuestion(deletingQuestion.id);
       showToast('Question deleted successfully.', 'danger');
       setQuestions((prev) => prev.filter((q) => q.id !== deletingQuestion.id));
+      setTotal((n) => n - 1);
+      setSelectedIds((ids) => ids.filter((id) => id !== deletingQuestion.id));
       setDeletingQuestion(null);
     } catch (err) {
       showToast(err?.response?.data?.detail || 'Failed to delete question.', 'danger');
@@ -192,7 +227,7 @@ const QuestionBankPage = () => {
         <div>
           <div className="d-flex align-items-center gap-2 mb-1">
             <span className="badge bg-warning text-dark text-uppercase tracking-wider">Examiner Hub</span>
-            <span className="badge bg-light text-secondary border">{questions.length} Items</span>
+            <span className="badge bg-light text-secondary border">{total} Questions</span>
           </div>
           <h1 className="h3 mb-0 fw-bold">Question Bank Management</h1>
           <p className="text-muted mb-0 small">Create, organize, filter, and import Aptitude, Reasoning, Technical, and Coding questions</p>
@@ -225,6 +260,12 @@ const QuestionBankPage = () => {
             onOpenImport={() => setShowImportModal(true)}
             onEditQuestion={handleOpenEdit}
             onDeleteQuestion={(q) => setDeletingQuestion(q)}
+            onPageSizeChange={handlePageSizeChange}
+            canSelect={isAdmin}
+            selectedIds={selectedIds}
+            onSelectionChange={setSelectedIds}
+            onDeleteSelected={handleDeleteSelected}
+            deleting={deleting}
           />
         </div>
       </div>

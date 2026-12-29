@@ -13,11 +13,29 @@ const QuestionBankList = ({
   onOpenImport,
   onEditQuestion,
   onDeleteQuestion,
+  onPageSizeChange,
+  canSelect = false,
+  selectedIds = [],
+  onSelectionChange,
+  onDeleteSelected,
+  deleting = false,
 }) => {
   const [expandedId, setExpandedId] = useState(null);
 
   const toggleExpand = (id) => {
     setExpandedId(expandedId === id ? null : id);
+  };
+
+  const isUsed = (q) => q.exam_titles?.length > 0 || q.has_answers;
+  const deletableIds = questions.filter((q) => !isUsed(q)).map((q) => q.id);
+  const allSelected = deletableIds.length > 0 && deletableIds.every((id) => selectedIds.includes(id));
+
+  const toggleOne = (id) =>
+    onSelectionChange(selectedIds.includes(id) ? selectedIds.filter((i) => i !== id) : [...selectedIds, id]);
+
+  const togglePage = () => {
+    const others = selectedIds.filter((id) => !deletableIds.includes(id));
+    onSelectionChange(allSelected ? others : [...others, ...deletableIds]);
   };
 
   const getDifficultyBadge = (diff) => {
@@ -88,6 +106,30 @@ const QuestionBankList = ({
         </div>
       </div>
 
+      {canSelect && (
+        <div className="d-flex flex-wrap align-items-center gap-3 px-4 py-2 border-bottom" id="question-selection">
+          <span className="small text-muted me-auto">
+            {selectedIds.length
+              ? `${selectedIds.length} selected`
+              : 'Tick questions to delete them. Questions used in an exam or already answered can\'t be deleted.'}
+          </span>
+          {selectedIds.length > 0 && (
+            <button type="button" className="btn btn-sm btn-light" onClick={() => onSelectionChange([])} disabled={deleting}>
+              Clear
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn btn-sm btn-danger"
+            onClick={onDeleteSelected}
+            disabled={deleting || selectedIds.length === 0}
+          >
+            <i className="bi bi-trash me-1"></i>
+            {deleting ? 'Deleting...' : `Delete selected (${selectedIds.length})`}
+          </button>
+        </div>
+      )}
+
       {/* Main Table Body */}
       <div className="card-body p-0">
         {error && (
@@ -128,6 +170,18 @@ const QuestionBankList = ({
             <table className="table table-hover mb-0 align-middle">
               <thead className="table-light">
                 <tr>
+                  {canSelect && (
+                    <th className="ps-4 py-3 border-0" style={{ width: '40px' }}>
+                      <input
+                        type="checkbox"
+                        className="form-check-input"
+                        aria-label="Select all questions on this page"
+                        checked={allSelected}
+                        disabled={deletableIds.length === 0}
+                        onChange={togglePage}
+                      />
+                    </th>
+                  )}
                   <th className="px-4 py-3 border-0" style={{ width: '80px' }}>ID</th>
                   <th className="py-3 border-0">Question Statement</th>
                   <th className="py-3 border-0">Category / Topic</th>
@@ -155,6 +209,18 @@ const QuestionBankList = ({
                   return (
                     <React.Fragment key={q.id}>
                       <tr>
+                        {canSelect && (
+                          <td className="ps-4 py-3">
+                            <input
+                              type="checkbox"
+                              className="form-check-input"
+                              aria-label={`Select question ${q.id}`}
+                              checked={selectedIds.includes(q.id)}
+                              disabled={isUsed(q)}
+                              onChange={() => toggleOne(q.id)}
+                            />
+                          </td>
+                        )}
                         <td className="px-4 py-3 text-muted fw-mono small">#{q.id}</td>
                         <td className="py-3">
                           <div className="d-flex align-items-start gap-2">
@@ -169,6 +235,12 @@ const QuestionBankList = ({
                               <div className="fw-semibold text-dark text-break" style={{ maxWidth: '400px' }}>
                                 {q.question_text || q.text || 'Untitled Question'}
                               </div>
+                              {isUsed(q) && (
+                                <small className="text-muted d-block">
+                                  <i className="bi bi-lock me-1"></i>
+                                  {q.exam_titles?.length ? `Used in: ${q.exam_titles.join(', ')}` : 'Already answered by students'}
+                                </small>
+                              )}
                               {q.explanation && (
                                 <small className="text-muted text-truncate d-block" style={{ maxWidth: '380px' }}>
                                   Sol: {q.explanation}
@@ -196,7 +268,8 @@ const QuestionBankList = ({
                             <button
                               className="btn btn-sm btn-outline-danger"
                               onClick={() => onDeleteQuestion(q)}
-                              title="Delete Question"
+                              title={isUsed(q) ? 'Used in an exam or already answered, so it can\'t be deleted' : 'Delete Question'}
+                              disabled={isUsed(q)}
                             >
                               <i className="bi bi-trash"></i>
                             </button>
@@ -207,7 +280,7 @@ const QuestionBankList = ({
                       {/* Expandable Details Row */}
                       {isExpanded && (
                         <tr className="bg-light">
-                          <td colSpan="7" className="p-3 px-4">
+                          <td colSpan={canSelect ? 8 : 7} className="p-3 px-4">
                             {!isCoding ? (
                               <div className="bg-white p-3 rounded-3 border">
                                 <h6 className="fw-bold small mb-2 text-primary">MCQ Options:</h6>
@@ -269,11 +342,21 @@ const QuestionBankList = ({
       </div>
 
       {/* Footer Pagination */}
-      {pagination.totalPages > 1 && (
+      {(pagination.totalPages > 1 || pagination.page_size > 15) && (
         <div className="card-footer bg-white border-top p-3 d-flex justify-content-between align-items-center">
           <small className="text-muted">
             Page {pagination.page} of {pagination.totalPages}
           </small>
+          <select
+            className="form-select form-select-sm w-auto"
+            aria-label="Questions per page"
+            value={pagination.page_size}
+            onChange={(e) => onPageSizeChange(Number(e.target.value))}
+          >
+            {[15, 50, 100].map((size) => (
+              <option key={size} value={size}>{size} per page</option>
+            ))}
+          </select>
           <div className="d-flex gap-1">
             <button
               className="btn btn-sm btn-outline-secondary"

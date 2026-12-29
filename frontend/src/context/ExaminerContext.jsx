@@ -121,7 +121,7 @@ export const ExaminerProvider = ({ children }) => {
     setActionError(null);
     try {
       const updated = await updateExam(examId, examData);
-      setExams((prev) => prev.map((e) => (e.id === examId ? updated : e)));
+      setExams((prev) => prev.map((e) => (e.id === examId ? { ...e, ...updated.settings, ...updated } : e)));
       if (selectedExam?.id === examId) setSelectedExam(updated);
       setSuccessMessage('Exam updated successfully!');
       return updated;

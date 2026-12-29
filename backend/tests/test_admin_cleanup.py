@@ -10,7 +10,7 @@ from app.models.attempt import AttemptAnswer, ExamAttempt
 from app.models.camera import CameraAlert, CameraSession, utc_now
 from app.models.exam import Exam, ExamAssignment, ExamSettings
 from app.models.log import ActivityLog
-from app.models.question import Question, QuestionCategory
+from app.models.question import ExamQuestion, McqOption, Question, QuestionCategory
 from app.models.result import Ranking, Result
 from app.models.role import Role
 from app.models.user import User
@@ -249,3 +249,43 @@ def test_exam_keeps_its_instructions(client, world):
     assert texts(client.patch(f"{url}/publish", headers=teacher)) == ("Sums", "No calculators")
     assert texts(client.put(url, headers=teacher, json={"description": "New"})) == ("New", "No calculators")
     assert texts(client.put(url, headers=teacher, json={"instructions": ""})) == ("New", None)
+
+
+def test_exam_list_gives_the_edit_form_clean_texts(client, world):
+    teacher = auth(world["teacher"])
+    client.post("/examiner/exams", headers=teacher, json={
+        "title": "Maths", "description": "Sums", "instructions": "No calculators",
+        "settings": {"duration_minutes": 30, "total_marks": 10, "passing_percentage": 40},
+    })
+    exam = client.get("/examiner/exams?search=Maths", headers=teacher).json()["items"][0]
+    assert (exam["description"], exam["instructions"]) == ("Sums", "No calculators")
+
+
+def test_admin_deletes_only_unused_questions(client, db_session, world):
+    boss, teacher = auth(world["boss"]), auth(world["teacher"])
+
+    def add():
+        return client.post("/questions", headers=teacher, json={
+            "question_text": "What is 2 + 2?", "question_type": "mcq", "category": "Aptitude", "marks": 1,
+            "options": [{"option_text": "4", "is_correct": True}, {"option_text": "5", "is_correct": False}],
+        }).json()["id"]
+
+    free, also_free, in_exam, answered = (add() for _ in range(4))
+    db_session.add_all([
+        ExamQuestion(exam_id=world["one"].id, question_id=in_exam, question_order=1),
+        AttemptAnswer(attempt_id=world["amy_one"].id, question_id=answered),
+    ])
+    db_session.commit()
+
+    listed = {q["id"]: (q["exam_titles"], q["has_answers"]) for q in client.get("/questions", headers=boss).json()["items"]}
+    assert listed == {free: ([], False), also_free: ([], False), in_exam: (["one"], False), answered: ([], True)}
+
+    ids = {"ids": [free, also_free, in_exam, answered, 99999]}
+    assert client.post("/questions/bulk-delete", json=ids, headers=teacher).status_code == 403
+    result = client.post("/questions/bulk-delete", json=ids, headers=boss).json()
+    assert (result["deleted"], sorted(result["skipped"])) == (2, [in_exam, answered])
+    assert {q.id for q in db_session.query(Question)} == {in_exam, answered}
+    assert db_session.query(McqOption).count() == 4
+    assert client.delete(f"/questions/{answered}", headers=boss).status_code == 400
+    log = db_session.query(ActivityLog).filter(ActivityLog.action_type == "question_deleted").one()
+    assert (log.user_id, log.description) == (world["boss"].id, "Deleted 2 questions from the question bank")

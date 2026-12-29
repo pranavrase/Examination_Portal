@@ -15,6 +15,8 @@ from app.models.question import (
     CodingTestCase,
     ExamQuestion,
 )
+from app.models.attempt import AttemptAnswer, CodingSubmission
+from app.models.exam import Exam
 from app.models.user import User
 from app.schemas.question import (
     QuestionCategoryCreate,
@@ -28,6 +30,7 @@ from app.schemas.question import (
     CodingTestCaseUpdate,
     SUPPORTED_LANGUAGES,
 )
+from app.services.activity_log_service import log_activity
 
 
 def _is_admin(user: User) -> bool:
@@ -554,6 +557,53 @@ def update_question(
         )
 
 
+def _mark_usage(db: Session, questions: List[Question]) -> None:
+    """Set exam_titles and has_answers on questions. One that is used or answered can't be deleted."""
+    ids = [q.id for q in questions]
+    titles: Dict[int, List[str]] = {}
+    for question_id, title in (
+        db.query(ExamQuestion.question_id, Exam.title)
+        .join(Exam, ExamQuestion.exam_id == Exam.id)
+        .filter(ExamQuestion.question_id.in_(ids))
+        .order_by(Exam.title)
+    ):
+        titles.setdefault(question_id, []).append(title)
+    answered = {i for (i,) in db.query(AttemptAnswer.question_id).filter(AttemptAnswer.question_id.in_(ids)).distinct()}
+    answered |= {
+        i for (i,) in db.query(CodingQuestion.question_id)
+        .join(CodingSubmission, CodingSubmission.coding_question_id == CodingQuestion.id)
+        .filter(CodingQuestion.question_id.in_(ids)).distinct()
+    }
+    for question in questions:
+        question.exam_titles = titles.get(question.id, [])
+        question.has_answers = question.id in answered
+
+
+def delete_questions(db: Session, question_ids: List[int], current_user: User) -> Dict[str, Any]:
+    """Delete the chosen questions. Those in an exam or already answered by students are skipped."""
+    questions = db.query(Question).filter(Question.id.in_(question_ids)).all()
+    _mark_usage(db, questions)
+    unused = [q for q in questions if not q.exam_titles and not q.has_answers]
+    skipped = [q.id for q in questions if q.exam_titles or q.has_answers]
+    for question in unused:
+        db.delete(question)
+    if unused:
+        log_activity(
+            db=db, action="question_deleted", user_id=current_user.id, entity_type="question", commit=False,
+            description=f"Deleted {len(unused)} question{'' if len(unused) == 1 else 's'} from the question bank",
+            metadata={"ids": [q.id for q in unused]},
+        )
+    try:
+        db.commit()
+    except SQLAlchemyError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Nothing was deleted, because a question has just been used. Please try again.",
+        )
+    return {"deleted": len(unused), "skipped": skipped}
+
+
 def delete_question(db: Session, question_id: int, current_user: User) -> bool:
     """
     Delete a question and its cascading child records.
@@ -576,7 +626,18 @@ def delete_question(db: Session, question_id: int, current_user: User) -> bool:
             detail=f"Cannot delete question: it is currently mapped to {exam_mapping_count} exam(s)",
         )
 
+    _mark_usage(db, [question])
+    if question.has_answers:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Cannot delete question: students have already answered it, and their results need it",
+        )
+
     try:
+        log_activity(
+            db=db, action="question_deleted", user_id=current_user.id, entity_type="question",
+            entity_id=question.id, description=f"Deleted question #{question.id}", commit=False,
+        )
         db.delete(question)
         db.commit()
         return True
@@ -629,7 +690,8 @@ def list_questions_by_filter(
 
     total = query.count()
     offset = (page - 1) * page_size
-    questions = query.order_by(Question.created_at.desc()).offset(offset).limit(page_size).all()
+    questions = query.order_by(Question.created_at.desc(), Question.id.desc()).offset(offset).limit(page_size).all()
+    _mark_usage(db, questions)
 
     return {
         "items": questions,

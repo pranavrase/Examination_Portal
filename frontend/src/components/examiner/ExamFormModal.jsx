@@ -53,8 +53,9 @@ const ExamFormModal = ({ exam, onClose }) => {
   const [distTechnical, setDistTechnical] = useState(10);
   const [distCoding, setDistCoding] = useState(2);
 
-  // Where the questions come from: 'bank' (stored) or 'ai' (generated, then reviewed)
-  const [questionSource, setQuestionSource] = useState('bank');
+  // Where the questions come from: 'keep' (a saved exam's own), 'bank' (stored) or 'ai' (generated, then reviewed)
+  const [questionSource, setQuestionSource] = useState(isEdit ? 'keep' : 'bank');
+  const [currentCount, setCurrentCount] = useState(exam?.question_count ?? 0);
   const [aiQuestions, setAiQuestions] = useState([]);
   const [paperError, setPaperError] = useState(null);
   const [savingPaper, setSavingPaper] = useState(false);
@@ -75,10 +76,10 @@ const ExamFormModal = ({ exam, onClose }) => {
       category: toCategoryId(exam?.category),
       status: exam?.status || 'published',
       assign_all_students: true,
-      duration_minutes: exam?.duration_minutes || exam?.settings?.duration_minutes || 60,
-      total_marks: exam?.total_marks || exam?.settings?.total_marks || 100,
-      passing_percentage: exam?.passing_percentage || exam?.settings?.passing_percentage || 40,
-      negative_marking_ratio: exam?.negative_marking_ratio || exam?.settings?.negative_marking_ratio || 0.25,
+      duration_minutes: exam?.duration_minutes ?? exam?.settings?.duration_minutes ?? 60,
+      total_marks: exam?.total_marks ?? exam?.settings?.total_marks ?? 100,
+      passing_percentage: exam?.passing_percentage ?? exam?.settings?.passing_percentage ?? 40,
+      negative_marking_ratio: exam?.negative_marking_ratio ?? exam?.settings?.negative_marking_ratio ?? 0.25,
       max_attempts: exam?.max_attempts || 1,
       randomize_questions: exam?.randomize_questions ?? exam?.settings?.randomize_questions ?? true,
       randomize_options: exam?.randomize_options ?? exam?.settings?.randomize_options ?? true,
@@ -87,7 +88,7 @@ const ExamFormModal = ({ exam, onClose }) => {
       show_result_immediately: exam?.show_result_immediately ?? true,
       scheduled_start: toLocalInput(exam?.scheduled_start),
       scheduled_end: toLocalInput(exam?.scheduled_end),
-      instructions: exam?.instructions || INSTRUCTION_PRESETS[0].text,
+      instructions: exam ? exam.instructions || '' : INSTRUCTION_PRESETS[0].text,
     },
   });
 
@@ -128,10 +129,10 @@ const ExamFormModal = ({ exam, onClose }) => {
         category: toCategoryId(exam.category),
         status: exam.status || 'published',
         assign_all_students: true,
-        duration_minutes: exam.duration_minutes || exam.settings?.duration_minutes || 60,
-        total_marks: exam.total_marks || exam.settings?.total_marks || 100,
-        passing_percentage: exam.passing_percentage || exam.settings?.passing_percentage || 40,
-        negative_marking_ratio: exam.negative_marking_ratio || exam.settings?.negative_marking_ratio || 0.25,
+        duration_minutes: exam.duration_minutes ?? exam.settings?.duration_minutes ?? 60,
+        total_marks: exam.total_marks ?? exam.settings?.total_marks ?? 100,
+        passing_percentage: exam.passing_percentage ?? exam.settings?.passing_percentage ?? 40,
+        negative_marking_ratio: exam.negative_marking_ratio ?? exam.settings?.negative_marking_ratio ?? 0.25,
         max_attempts: exam.max_attempts || 1,
         randomize_questions: exam.randomize_questions ?? exam.settings?.randomize_questions ?? true,
         randomize_options: exam.randomize_options ?? exam.settings?.randomize_options ?? true,
@@ -139,7 +140,7 @@ const ExamFormModal = ({ exam, onClose }) => {
         show_result_immediately: exam.show_result_immediately ?? true,
         scheduled_start: toLocalInput(exam.scheduled_start),
         scheduled_end: toLocalInput(exam.scheduled_end),
-        instructions: exam.instructions || INSTRUCTION_PRESETS[0].text,
+        instructions: exam.instructions || '',
       });
     }
   }, [exam, reset]);
@@ -202,7 +203,7 @@ const ExamFormModal = ({ exam, onClose }) => {
       }
 
       // If user configured automated paper distribution and exam has an ID
-      if (savedExam?.id && totalQuestionsSum > 0) {
+      if (questionSource === 'bank' && savedExam?.id && totalQuestionsSum > 0) {
         try {
           const paper = await generateExamPaper(savedExam.id, paperCounts);
           if (paper.shortages?.length) {
@@ -224,6 +225,9 @@ const ExamFormModal = ({ exam, onClose }) => {
       setAutoGenSuccess(null);
       const res = await generateExamPaper(exam.id, paperCounts);
       setAutoGenSuccess(res?.message || 'Exam paper successfully assembled!');
+      // The new questions are saved; saving the form must not pick others again
+      setCurrentCount(res?.total_selected ?? 0);
+      setQuestionSource('keep');
       if (res?.shortages?.length) {
         alert(`The question bank has too few questions:\n${describeShortages(res.shortages)}`);
       }
@@ -369,11 +373,11 @@ const ExamFormModal = ({ exam, onClose }) => {
                       Negative Marking Ratio
                     </label>
                     <select className="form-select rounded-3" {...register('negative_marking_ratio')}>
-                      <option value="0.0">No Negative Marking (0.0)</option>
+                      <option value="0">No Negative Marking (0.0)</option>
                       <option value="0.25">0.25 (25% penalty)</option>
                       <option value="0.33">0.33 (33% penalty)</option>
                       <option value="0.5">0.50 (50% penalty)</option>
-                      <option value="1.0">1.00 (100% penalty)</option>
+                      <option value="1">1.00 (100% penalty)</option>
                     </select>
                   </div>
                 </div>
@@ -586,6 +590,22 @@ const ExamFormModal = ({ exam, onClose }) => {
                   <i className="bi bi-grid-3x3-gap-fill text-primary" /> Question Distribution
                 </h6>
                 <div className="btn-group w-100" role="group" aria-label="Question source">
+                  {isEdit && (
+                    <>
+                      <input
+                        type="radio"
+                        className="btn-check"
+                        name="question_source"
+                        id="source-keep"
+                        checked={questionSource === 'keep'}
+                        onChange={() => chooseSource('keep')}
+                      />
+                      <label className="btn btn-outline-primary" htmlFor="source-keep">
+                        <i className="bi bi-lock me-2" />
+                        Keep Current Questions
+                      </label>
+                    </>
+                  )}
                   <input
                     type="radio"
                     className="btn-check"
@@ -614,12 +634,19 @@ const ExamFormModal = ({ exam, onClose }) => {
                 <div className="alert alert-info border-0 rounded-3 mb-3 small d-flex align-items-center gap-2">
                   <i className="bi bi-info-circle-fill fs-5" />
                   <span>
-                    {questionSource === 'ai'
-                      ? `Set how many questions you want (up to ${maxMcq} of each type, ${maxCoding} coding), then generate and check them below.`
-                      : 'Set how many questions you want. They are picked at random from the Question Bank.'}
+                    {questionSource === 'keep' &&
+                      `This exam's ${currentCount} question${currentCount === 1 ? ' stays' : 's stay'} the same when you save. Choose another option only to replace them.`}
+                    {isEdit && questionSource !== 'keep' && (
+                      <strong className="d-block">Saving replaces all current questions of this exam.</strong>
+                    )}
+                    {questionSource === 'ai' &&
+                      `Set how many questions you want (up to ${maxMcq} of each type, ${maxCoding} coding), then generate and check them below.`}
+                    {questionSource === 'bank' &&
+                      'Set how many questions you want. They are picked at random from the Question Bank.'}
                   </span>
                 </div>
 
+                {questionSource !== 'keep' && (
                 <div className="card border p-3 rounded-3 mb-2">
                   <h6 className="fw-bold mb-3 d-flex justify-content-between align-items-center">
                     <span>Topic Distribution</span>
@@ -696,6 +723,7 @@ const ExamFormModal = ({ exam, onClose }) => {
                     )}
                   </div>
                 </div>
+                )}
 
                 {questionSource === 'ai' && (
                   <AiQuestionBuilder
