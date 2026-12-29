@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { deleteExamPhotos, getExamPhotos } from '../../api/adminApi';
+import PhotoViewer from '../../components/admin/PhotoViewer';
 import { getApiError } from '../../utils/apiError';
 
 const PAGE_SIZE = 12;
@@ -32,6 +33,7 @@ const ExamPhotosPage = () => {
   const [page, setPage] = useState(1);
   const [data, setData] = useState(null);
   const [selected, setSelected] = useState([]);
+  const [viewing, setViewing] = useState(null); // position in the list of the photo shown large
   const [loading, setLoading] = useState(true);
   const [deleting, setDeleting] = useState(false);
   const [message, setMessage] = useState(null);
@@ -43,6 +45,7 @@ const ExamPhotosPage = () => {
       if (!isCurrent()) return;
       setData(result);
       setSelected([]);
+      setViewing(null);
     } catch (err) {
       if (isCurrent()) setMessage({ type: 'danger', text: getApiError(err, 'The photos could not be loaded') });
     } finally {
@@ -82,6 +85,8 @@ const ExamPhotosPage = () => {
     }
   };
 
+  const closeViewer = useCallback(() => setViewing(null), []);
+
   const items = data?.items || [];
   const total = data?.total || 0;
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
@@ -94,7 +99,7 @@ const ExamPhotosPage = () => {
         <span className="badge bg-danger mb-1 text-uppercase tracking-wider">Administrator Workspace</span>
         <h2 className="fw-bold mb-1 text-dark">Exam Photos</h2>
         <p className="text-muted mb-0">
-          Photos saved with camera warnings during exams. Delete them by candidate, exam or date.
+          Photos saved with camera warnings during exams. Click a photo to view it large, or delete them by candidate, exam or date.
           Any left are deleted automatically after 30 days.
         </p>
       </div>
@@ -179,29 +184,40 @@ const ExamPhotosPage = () => {
           )}
 
           <div className="row g-3">
-            {items.map((p) => (
+            {items.map((p, position) => (
               <div key={p.id} className="col-6 col-md-4 col-xl-3">
-                <label
-                  className={`d-block border border-2 rounded-3 overflow-hidden h-100 ${selected.includes(p.id) ? 'border-danger' : ''}`}
-                  style={{ cursor: 'pointer' }}
-                >
-                  {p.photo ? (
-                    <img src={p.photo} alt={`${p.student_name} during ${p.exam_title}`} className="w-100 d-block" style={{ aspectRatio: '4 / 3', objectFit: 'cover' }} />
-                  ) : (
-                    <div className="d-flex align-items-center justify-content-center bg-dark text-white small" style={{ aspectRatio: '4 / 3' }}>
-                      No picture
-                    </div>
-                  )}
-                  <div className="p-2 small d-flex gap-2">
-                    <input type="checkbox" className="form-check-input flex-shrink-0" checked={selected.includes(p.id)} onChange={() => toggle(p.id)} />
-                    <div style={{ minWidth: 0 }}>
-                      <div className="fw-semibold text-dark text-truncate">{p.student_name}</div>
-                      <div className="text-muted text-truncate">{p.exam_title}</div>
-                      <div className="text-muted">{KINDS[p.kind] || p.kind}</div>
-                      <div className="text-muted">{new Date(p.created_at).toLocaleString()}</div>
+                <div className={`border border-2 rounded-3 overflow-hidden h-100 ${selected.includes(p.id) ? 'border-danger' : ''}`}>
+                  <button
+                    type="button"
+                    className="btn p-0 border-0 rounded-0 w-100 d-block"
+                    aria-label={`View photo of ${p.student_name}`}
+                    onClick={() => setViewing(position)}
+                  >
+                    {p.photo ? (
+                      <img src={p.photo} alt="" className="w-100 d-block" style={{ aspectRatio: '4 / 3', objectFit: 'cover' }} />
+                    ) : (
+                      <span className="d-flex align-items-center justify-content-center bg-dark text-white small" style={{ aspectRatio: '4 / 3' }}>
+                        No picture
+                      </span>
+                    )}
+                  </button>
+                  <div className="p-2 small">
+                    <div className="fw-semibold text-dark text-truncate">{p.student_name}</div>
+                    <div className="text-muted text-truncate">{p.exam_title}</div>
+                    <div className="text-muted">{KINDS[p.kind] || p.kind}</div>
+                    <div className="text-muted">{new Date(p.created_at).toLocaleString()}</div>
+                    <div className="d-flex justify-content-between align-items-center mt-2">
+                      <label className="d-flex align-items-center gap-2 text-dark" style={{ cursor: 'pointer' }}>
+                        <input type="checkbox" className="form-check-input mt-0" checked={selected.includes(p.id)} onChange={() => toggle(p.id)} />
+                        Select
+                      </label>
+                      <button type="button" className="btn btn-sm btn-outline-primary" onClick={() => setViewing(position)}>
+                        <i className="bi bi-eye me-1" />
+                        View
+                      </button>
                     </div>
                   </div>
-                </label>
+                </div>
               </div>
             ))}
           </div>
@@ -219,6 +235,19 @@ const ExamPhotosPage = () => {
           )}
         </div>
       </div>
+
+      {items[viewing] && (
+        <PhotoViewer
+          photo={items[viewing]}
+          kindLabel={KINDS[items[viewing].kind] || items[viewing].kind}
+          position={viewing}
+          count={items.length}
+          busy={busy}
+          onMove={setViewing}
+          onDelete={() => remove({ ids: [items[viewing].id] }, 1)}
+          onClose={closeViewer}
+        />
+      )}
     </div>
   );
 };
