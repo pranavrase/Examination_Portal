@@ -406,6 +406,7 @@ def delete_exam_endpoint(
     exam = exam_service.get_managed_exam(db=db, exam_id=exam_id, current_user=current_user)
     db.query(ExamAssignment).filter(ExamAssignment.exam_id == exam_id).delete()
     db.query(ExamQuestion).filter(ExamQuestion.exam_id == exam_id).delete()
+    exam_service.log_exam_change(db, "system", exam_id, current_user.id, f"Deleted exam '{exam.title}'")
     db.delete(exam)
     db.commit()
     return {"message": f"Exam {exam_id} deleted successfully", "id": exam_id}
@@ -426,7 +427,9 @@ def duplicate_exam(
 
     cloned_exam = Exam(
         title=f"Copy of {original.title}",
-        description=original.description,
+        description=exam_service._format_description_and_instructions(
+            original.description, original.instructions
+        ),
         created_by=current_user.id,
         status="draft",
     )
@@ -455,6 +458,9 @@ def duplicate_exam(
             marks_override=oq.marks_override,
         ))
 
+    exam_service.log_exam_change(
+        db, "exam_created", cloned_exam.id, current_user.id, f"Created exam '{cloned_exam.title}'"
+    )
     db.commit()
     db.refresh(cloned_exam)
     return cloned_exam
@@ -485,19 +491,31 @@ def toggle_publish_endpoint(
         exam.status = "closed"
     else:
         exam.status = "draft"
+    action, what = {
+        "published": ("exam_published", "Published"),
+        "closed": ("exam_archived", "Closed"),
+        "draft": ("exam_updated", "Moved back to draft:"),
+    }[exam.status]
+    exam_service.log_exam_change(db, action, exam.id, current_user.id, f"{what} exam '{exam.title}'")
     db.commit()
     db.refresh(exam)
-    return exam
+    return exam_service._extract_instructions(exam)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
 # 3. Automated Question Selection & Exam Paper Creation
 # ─────────────────────────────────────────────────────────────────────────────
 
-def _replace_exam_questions(db: Session, exam_id: int, question_ids: List[int]) -> None:
+def _log_question_change(db: Session, exam: Exam, user: User, what: str) -> None:
+    exam_service.log_exam_change(db, "exam_updated", exam.id, user.id, f"{what} exam '{exam.title}'")
+
+
+def _replace_exam_questions(db: Session, exam_id: int, question_ids: List[int], current_user: User) -> None:
     db.query(ExamQuestion).filter(ExamQuestion.exam_id == exam_id).delete()
     for order, question_id in enumerate(question_ids, start=1):
         db.add(ExamQuestion(exam_id=exam_id, question_id=question_id, question_order=order))
+    exam = db.query(Exam).filter(Exam.id == exam_id).one()
+    _log_question_change(db, exam, current_user, f"Set {len(question_ids)} question{'' if len(question_ids) == 1 else 's'} for")
     db.commit()
 
 
@@ -539,7 +557,7 @@ def generate_exam_paper(
             shortages.append({"type": name, "requested": count, "available": len(picked)})
 
     unique_ids = list(dict.fromkeys(selected_ids))
-    _replace_exam_questions(db, exam_id, unique_ids)
+    _replace_exam_questions(db, exam_id, unique_ids, current_user)
 
     return {
         "message": f"Successfully assembled exam paper with {len(unique_ids)} questions",
@@ -577,7 +595,7 @@ def save_reviewed_paper(
         question_service.create_question(db=db, q_in=q, creator_id=current_user.id).id
         for q in paper.questions
     ]
-    _replace_exam_questions(db, exam_id, question_ids)
+    _replace_exam_questions(db, exam_id, question_ids, current_user)
     return {"exam_id": exam_id, "total_selected": len(question_ids)}
 
 
@@ -663,13 +681,14 @@ def add_question_to_exam_endpoint(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_active_user),
 ):
-    exam_service.get_managed_exam(db=db, exam_id=exam_id, current_user=current_user)
+    exam = exam_service.get_managed_exam(db=db, exam_id=exam_id, current_user=current_user)
     question = question_service.create_question(db=db, q_in=q_in, creator_id=current_user.id)
     
     max_order = db.query(func.max(ExamQuestion.question_order)).filter(ExamQuestion.exam_id == exam_id).scalar()
     next_order = (max_order or 0) + 1
 
     db.add(ExamQuestion(exam_id=exam_id, question_id=question.id, question_order=next_order))
+    _log_question_change(db, exam, current_user, "Added a question to")
     db.commit()
     return question
 
@@ -685,8 +704,9 @@ def remove_question_from_exam(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_active_user),
 ):
-    exam_service.get_managed_exam(db=db, exam_id=exam_id, current_user=current_user)
+    exam = exam_service.get_managed_exam(db=db, exam_id=exam_id, current_user=current_user)
     db.query(ExamQuestion).filter(ExamQuestion.exam_id == exam_id, ExamQuestion.question_id == question_id).delete()
+    _log_question_change(db, exam, current_user, "Removed a question from")
     db.commit()
     return {"message": "Question unmapped from exam successfully"}
 

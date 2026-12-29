@@ -1,9 +1,10 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Optional, Dict, Any, Union, List
 from fastapi import Request, HTTPException, status
 from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import and_, desc, or_
 
+from app.core.config import settings
 from app.models.log import ActivityLog
 from app.models.role import Role
 from app.models.user import User
@@ -96,6 +97,15 @@ def log_activity(
         if commit:
             db.rollback()
         return None
+
+
+def purge_old_logs(db: Session) -> int:
+    """Delete activity logs past the retention time."""
+    deleted = db.query(ActivityLog).filter(
+        ActivityLog.created_at < utc_now() - timedelta(days=settings.ACTIVITY_LOG_RETENTION_DAYS)
+    ).delete(synchronize_session=False)
+    db.commit()
+    return deleted
 
 
 def _get_user_roles(user: User) -> set[str]:

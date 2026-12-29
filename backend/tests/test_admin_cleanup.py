@@ -14,7 +14,7 @@ from app.models.question import Question, QuestionCategory
 from app.models.result import Ranking, Result
 from app.models.role import Role
 from app.models.user import User
-from app.services.activity_log_service import log_activity
+from app.services.activity_log_service import log_activity, purge_old_logs
 from app.services.role_service import seed_default_roles
 
 
@@ -182,3 +182,70 @@ def test_old_logouts_get_their_user(db_session, world):
     db_session.commit()
     name_old_logouts(db_session)
     assert [log.user_id for log in logs] == [world["amy"].id, None]
+
+
+def test_exam_changes_are_logged(client, db_session, world):
+    teacher = auth(world["teacher"])
+    exam = client.post("/examiner/exams", headers=teacher, json={
+        "title": "Maths", "description": "Sums", "instructions": "No calculators",
+        "settings": {"duration_minutes": 30, "total_marks": 10, "passing_percentage": 40},
+    }).json()
+    url = f"/examiner/exams/{exam['id']}"
+    assert client.put(url, headers=teacher, json={"title": "Maths 2"}).json()["instructions"] == "No calculators"
+    assert client.put(url, headers=teacher, json={"scheduled_end": "2099-01-01T10:00:00Z"}).status_code == 200
+    assert client.post(f"{url}/reviewed-paper", headers=teacher, json={"questions": [{
+        "question_text": "What is 2 + 2?", "question_type": "mcq", "category": "Aptitude", "marks": 1,
+        "options": [{"option_text": "4", "is_correct": True}, {"option_text": "5", "is_correct": False}],
+    }]}).status_code == 201
+    copy = client.post(f"{url}/duplicate", headers=teacher).json()
+    assert client.get(f"/examiner/exams/{copy['id']}", headers=teacher).json()["instructions"] == "No calculators"
+    for _ in range(3):  # published, closed, draft
+        assert client.patch(f"{url}/publish", headers=teacher).status_code == 200
+    assert client.delete(url, headers=teacher).status_code == 200
+
+    logs = db_session.query(ActivityLog).filter(ActivityLog.entity_type == "exam").order_by(ActivityLog.id).all()
+    assert [(log.action_type, log.description) for log in logs] == [
+        ("exam_created", "Created exam 'Maths'"),
+        ("exam_updated", "Edited exam 'Maths 2'"),
+        ("exam_updated", "Changed the dates of exam 'Maths 2'"),
+        ("exam_updated", "Set 1 question for exam 'Maths 2'"),
+        ("exam_created", "Created exam 'Copy of Maths 2'"),
+        ("exam_published", "Published exam 'Maths 2'"),
+        ("exam_archived", "Closed exam 'Maths 2'"),
+        ("exam_updated", "Moved back to draft: exam 'Maths 2'"),
+        ("system", "Deleted exam 'Maths 2'"),
+    ]
+    assert {log.user_id for log in logs} == {world["teacher"].id}
+    assert logs[4].entity_id == str(copy["id"])
+
+
+def test_logs_older_than_60_days_are_deleted(db_session, world):
+    now = utc_now()
+    for days in (0, 59, 61, 200):
+        db_session.add(ActivityLog(
+            action_type="login", user_id=world["amy"].id, description=str(days), created_at=now - timedelta(days=days),
+        ))
+    db_session.commit()
+    assert purge_old_logs(db_session) == 2
+    assert {log.description for log in db_session.query(ActivityLog)} == {"0", "59"}
+
+
+def test_exam_keeps_its_instructions(client, world):
+    teacher = auth(world["teacher"])
+    exam = client.post("/examiner/exams", headers=teacher, json={
+        "title": "Maths", "description": "Sums", "instructions": "No calculators",
+        "settings": {"duration_minutes": 30, "total_marks": 10, "passing_percentage": 40},
+    }).json()
+    url = f"/examiner/exams/{exam['id']}"
+
+    def texts(response):
+        assert response.status_code == 200
+        saved = client.get(url, headers=teacher).json()
+        for body in (response.json(), saved):
+            assert (body["description"], body["instructions"]) == (saved["description"], saved["instructions"])
+        return saved["description"], saved["instructions"]
+
+    assert texts(client.put(url, headers=teacher, json={"scheduled_end": "2099-01-01T10:00:00Z"})) == ("Sums", "No calculators")
+    assert texts(client.patch(f"{url}/publish", headers=teacher)) == ("Sums", "No calculators")
+    assert texts(client.put(url, headers=teacher, json={"description": "New"})) == ("New", "No calculators")
+    assert texts(client.put(url, headers=teacher, json={"instructions": ""})) == ("New", None)

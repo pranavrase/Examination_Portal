@@ -37,24 +37,11 @@ def create_new_exam(
     Create a new exam in 'draft' status with its initial configuration settings.
     The authenticated user is recorded as the creator.
     """
-    new_exam = exam_service.create_exam(
+    return exam_service.create_exam(
         db=db,
         exam_in=exam_in,
         creator_id=current_user.id,
     )
-    try:
-        from app.services.activity_log_service import log_activity
-        log_activity(
-            db=db,
-            action="exam_created",
-            user_id=current_user.id,
-            entity_type="exam",
-            entity_id=str(new_exam.id),
-            description=f"Exam '{new_exam.title}' created by User #{current_user.id}",
-        )
-    except Exception:
-        pass
-    return new_exam
 
 
 @router.get(
@@ -173,24 +160,11 @@ def publish_existing_exam(
     Publish a draft exam.
     Transitions status from 'draft' to 'published'.
     """
-    pub_exam = exam_service.publish_exam(
+    return exam_service.publish_exam(
         db=db,
         exam_id=exam_id,
         current_user=current_user,
     )
-    try:
-        from app.services.activity_log_service import log_activity
-        log_activity(
-            db=db,
-            action="exam_published",
-            user_id=current_user.id,
-            entity_type="exam",
-            entity_id=str(pub_exam.id),
-            description=f"Exam '{pub_exam.title}' published by User #{current_user.id}",
-        )
-    except Exception:
-        pass
-    return pub_exam
 
 
 @router.delete(

@@ -2,10 +2,12 @@ from datetime import datetime, timezone
 from typing import List, Optional, Dict, Any
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm.attributes import flag_modified, set_committed_value
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from app.models.exam import Exam, ExamSettings, ExamAssignment
 from app.models.user import User
+from app.services.activity_log_service import log_activity
 from app.schemas.exam import (
     ExamCreate,
     ExamUpdate,
@@ -70,16 +72,20 @@ def _format_description_and_instructions(description: Optional[str], instruction
 
 
 def _extract_instructions(exam: Optional[Exam]) -> Optional[Exam]:
+    """
+    Split the stored text into description and instructions for reading. This must not count
+    as a change to the exam, or the next save would remove its instructions.
+    """
     if not exam:
         return exam
     raw_desc = exam.description or ""
     if "[INSTRUCTIONS]\n" in raw_desc:
         parts = raw_desc.split("[INSTRUCTIONS]\n", 1)
-        exam.description = parts[0].strip() or None
+        set_committed_value(exam, "description", parts[0].strip() or None)
         setattr(exam, "instructions", parts[1].strip())
     elif "[INSTRUCTIONS]" in raw_desc:
         parts = raw_desc.split("[INSTRUCTIONS]", 1)
-        exam.description = parts[0].strip() or None
+        set_committed_value(exam, "description", parts[0].strip() or None)
         setattr(exam, "instructions", parts[1].strip())
     else:
         setattr(exam, "instructions", None)
@@ -143,6 +149,14 @@ def get_managed_exam(db: Session, exam_id: int, current_user: User) -> Exam:
     return exam
 
 
+def log_exam_change(db: Session, action: str, exam_id: int, user_id: int, description: str) -> None:
+    """Add an activity log entry that is saved by the caller's commit, together with the change itself."""
+    log_activity(
+        db=db, action=action, user_id=user_id, entity_type="exam", entity_id=exam_id,
+        description=description, commit=False,
+    )
+
+
 def _validate_window(start: Optional[datetime], end: Optional[datetime]) -> None:
     if start and end and end <= start:
         raise HTTPException(
@@ -194,6 +208,8 @@ def create_exam(db: Session, exam_in: ExamCreate, creator_id: int) -> Exam:
                 if _is_student(u):
                     db.add(ExamAssignment(exam_id=exam.id, student_id=u.id))
 
+        state = " and published it" if exam.status == "published" else ""
+        log_exam_change(db, "exam_created", exam.id, creator_id, f"Created exam '{exam.title}'{state}")
         db.commit()
         db.refresh(exam)
         return _extract_instructions(exam)
@@ -242,6 +258,7 @@ def update_exam(db: Session, exam_id: int, exam_in: ExamUpdate, current_user: Us
         new_inst = exam_in.instructions if getattr(exam_in, "instructions", None) is not None else getattr(exam, "instructions", None)
         if exam_in.description is not None or getattr(exam_in, "instructions", None) is not None:
             exam.description = _format_description_and_instructions(new_desc, new_inst)
+            flag_modified(exam, "description")
 
         if getattr(exam_in, "status", None) is not None:
             exam.status = exam_in.status
@@ -263,6 +280,9 @@ def update_exam(db: Session, exam_id: int, exam_in: ExamUpdate, current_user: Us
                 if value is not None:
                     setattr(exam.settings, key, value)
 
+        only_dates = exam_in.model_fields_set <= {"scheduled_start", "scheduled_end"}
+        what = "Changed the dates of" if only_dates else "Edited"
+        log_exam_change(db, "exam_updated", exam.id, current_user.id, f"{what} exam '{exam.title}'")
         db.commit()
         db.refresh(exam)
         return _extract_instructions(exam)
@@ -303,6 +323,7 @@ def update_exam_settings(db: Session, exam_id: int, settings_in: ExamSettingsUpd
             if value is not None:
                 setattr(settings, key, value)
 
+        log_exam_change(db, "exam_updated", exam.id, current_user.id, f"Edited the settings of exam '{exam.title}'")
         db.commit()
         db.refresh(settings)
         return settings
@@ -351,9 +372,10 @@ def publish_exam(db: Session, exam_id: int, current_user: User) -> Exam:
 
     try:
         exam.status = "published"
+        log_exam_change(db, "exam_published", exam.id, current_user.id, f"Published exam '{exam.title}'")
         db.commit()
         db.refresh(exam)
-        return exam
+        return _extract_instructions(exam)
     except SQLAlchemyError as e:
         db.rollback()
         raise HTTPException(
@@ -382,6 +404,7 @@ def delete_exam(db: Session, exam_id: int, current_user: User) -> bool:
         )
 
     try:
+        log_exam_change(db, "system", exam.id, current_user.id, f"Deleted exam '{exam.title}'")
         db.delete(exam)
         db.commit()
         return True

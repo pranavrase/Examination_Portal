@@ -76,6 +76,9 @@ class Settings(BaseSettings):
     CAMERA_PHOTO_MAX_BYTES: int = 100_000
     CAMERA_PHOTO_RETENTION_DAYS: int = 30
 
+    # Activity logs older than this are deleted automatically
+    ACTIVITY_LOG_RETENTION_DAYS: int = 60
+
     # Default Admin Configuration
     ADMIN_PASSWORD: str = DEFAULT_ADMIN_PASSWORD
 

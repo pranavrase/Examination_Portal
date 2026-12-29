@@ -28,6 +28,7 @@ from app.models import signup_otp as signup_otp_model
 from app.models import camera as camera_model
 
 from app.db.migrations import add_missing_columns, name_old_logouts
+from app.services.activity_log_service import purge_old_logs
 from app.services.camera_service import purge_old_photos
 from app.services.role_service import seed_default_roles, seed_admin_account
 
@@ -59,6 +60,7 @@ async def _expiry_scheduler_worker():
             with SessionLocal() as db_session:
                 auto_submit_expired_attempts(db_session)
                 purge_old_photos(db_session)
+                purge_old_logs(db_session)
         except asyncio.CancelledError:
             break
         except Exception:

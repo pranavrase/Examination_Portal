@@ -38,7 +38,7 @@ const AuditLogViewer = ({ logs = [], loading, error, onRefresh }) => {
               ></span>
             )}
           </h5>
-          <p className="text-muted fs-7 mb-0">Track administrative, role assignment, and security events</p>
+          <p className="text-muted fs-7 mb-0">Track administrative, exam and security events. Logs older than 60 days are deleted automatically.</p>
         </div>
 
         {onRefresh && (

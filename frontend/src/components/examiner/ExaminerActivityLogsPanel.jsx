@@ -22,7 +22,7 @@ const ACTION_TYPES = [
   { value: 'exam_updated', label: 'Exam Updated' },
   { value: 'exam_publish', label: 'Exam Published' },
   { value: 'exam_published', label: 'Exam Published' },
-  { value: 'exam_archived', label: 'Exam Archived' },
+  { value: 'exam_archived', label: 'Exam Closed' },
   { value: 'question_created', label: 'Question Created' },
   { value: 'question_updated', label: 'Question Updated' },
   { value: 'question_deleted', label: 'Question Deleted' },
